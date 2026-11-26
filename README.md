@@ -1,36 +1,63 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Helio — Solar Monitoring Web App
 
-## Getting Started
+A Next.js 16 dashboard for the Siseli / Solis cloud API. It signs in with the
+documented open-API signature flow, stores the session in an httpOnly cookie,
+and renders live station, device, and telemetry data in a Deye-style interface.
 
-First, run the development server:
+## Features
+
+- Server-side login against `POST /apis/login/account`
+  - AES/MD5 app-secret derivation and HMAC/SHA256 + MD5 request signing
+  - Raw passwords are MD5-hashed automatically; 32-character hashes are sent as-is
+- Signed, httpOnly session cookie (no tokens exposed to the browser)
+- Live dashboard powered by:
+  - `POST /apis/station/list`
+  - `POST /apis/device/list`
+  - `GET /apis/remote/device/state/latest?dataSource=1`
+- Auto-refresh every 30 seconds plus a manual refresh button
+- Generation overview, energy-flow diagram, live metric cards, generation
+  summary, inverter status, and a raw telemetry table
+- Logout through `POST /apis/login/logout`
+
+## Run locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). You will be redirected to
+the sign-in page. Use the account credentials from your API document.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Settings are in `.env.local` (ignored by git). A template is provided at
+`.env.example`.
 
-## Learn More
+| Variable | Purpose |
+| --- | --- |
+| `SOLAR_API_BASE` | API base URL, defaults to `https://solar.siseli.com/apis` |
+| `SOLAR_APP_ID` | Open API application ID |
+| `SOLAR_APP_SECRET_ENCRYPTED` | Encrypted application secret from the API document |
+| `SOLAR_TIME_ZONE` | Header time zone, defaults to `Asia/Manila` |
+| `SESSION_SECRET` | Secret used to sign the local session cookie |
+| `DEMO_ACCOUNT` | Optional pre-filled account on the login form |
 
-To learn more about Next.js, take a look at the following resources:
+> Generate a fresh random `SESSION_SECRET` before deploying.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Scripts
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run dev     # development server
+npm run build   # production build
+npm run start   # production server
+npm run lint    # ESLint
+```
 
-## Deploy on Vercel
+## Notes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- All upstream API calls happen on the server; the app secret and access token
+  are never sent to the browser.
+- Telemetry field names are mapped through `lib/dashboard.ts` so the UI keeps
+  working if the API adds or renames fields.
+- The dashboard reads live data at request time with Cache Components enabled.
