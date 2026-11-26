@@ -177,29 +177,23 @@ body {
 
 .flow-dot {
   position: absolute;
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
-  animation-duration: 2.6s;
+  animation-duration: 3s;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
-  box-shadow: 0 0 8px currentColor;
+  box-shadow: 0 0 10px currentColor;
 }
 
 .flow-dot-horizontal {
   top: 50%;
   transform: translateY(-50%);
-  animation-name: flow-x;
 }
 
 .flow-dot-vertical {
   left: 50%;
   transform: translateX(-50%);
-  animation-name: flow-y;
-}
-
-.flow-dot-reverse {
-  animation-direction: reverse;
 }
 
 .live-dot {
@@ -224,18 +218,32 @@ body {
   to { transform: rotate(360deg); }
 }
 
-@keyframes flow-x {
+@keyframes flow-x-forward {
   0% { left: 0; opacity: 0; }
   15% { opacity: 1; }
   85% { opacity: 1; }
   100% { left: 100%; opacity: 0; }
 }
 
-@keyframes flow-y {
+@keyframes flow-x-reverse {
+  0% { left: 100%; opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { left: 0; opacity: 0; }
+}
+
+@keyframes flow-y-forward {
   0% { top: 0; opacity: 0; }
   15% { opacity: 1; }
   85% { opacity: 1; }
   100% { top: 100%; opacity: 0; }
+}
+
+@keyframes flow-y-reverse {
+  0% { top: 100%; opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { top: 0; opacity: 0; }
 }
 
 @keyframes live-pulse {

@@ -590,6 +590,9 @@ function FlowConnector({
     : orientation === "vertical"
       ? `bg-gradient-to-b ${style.bar}`
       : `bg-gradient-to-r ${style.bar}`;
+  const animationName = orientation === "vertical"
+    ? reverse ? "flow-y-reverse" : "flow-y-forward"
+    : reverse ? "flow-x-reverse" : "flow-x-forward";
 
   return (
     <div className={`relative flex items-center justify-center ${className}`} aria-hidden="true">
@@ -598,9 +601,8 @@ function FlowConnector({
       />
       {active ? (
         <span
-          className={`flow-dot ${orientation === "vertical" ? "flow-dot-vertical" : "flow-dot-horizontal"} ${
-            reverse ? "flow-dot-reverse" : ""
-          } ${style.text} bg-current`}
+          className={`flow-dot ${orientation === "vertical" ? "flow-dot-vertical" : "flow-dot-horizontal"} ${style.text} bg-current`}
+          style={{ animationName }}
         />
       ) : null}
       {label ? (

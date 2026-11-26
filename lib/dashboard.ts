@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import {
   getDevices,
   getLatestState,
@@ -7,6 +8,7 @@ import {
 import type { DashboardData, DeviceState, TelemetryField } from "@/lib/solar-types";
 
 export async function getDashboardData(accessToken: string): Promise<DashboardData> {
+  await connection();
   const stations = await getStations(accessToken);
   const station = stations[0];
   if (!station) {
