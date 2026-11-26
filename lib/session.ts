@@ -46,7 +46,6 @@ function decode(value: string | undefined): SessionData | null {
       Buffer.from(payload, "base64url").toString("utf8"),
     ) as SessionData;
     if (!session.accessToken || !session.userId) return null;
-    if (new Date(session.tokenExpiresAt).getTime() <= Date.now()) return null;
     return session;
   } catch {
     return null;

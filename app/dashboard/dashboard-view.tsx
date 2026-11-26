@@ -18,7 +18,7 @@ import {
   fieldValue,
   telemetryRows,
 } from "@/lib/dashboard";
-import { dateTime, money, num, relativeTime, timeOnly } from "@/lib/format";
+import { dateTime, money, num, timeOnly } from "@/lib/format";
 import type { DashboardData, TelemetryField } from "@/lib/solar-types";
 import { AutoRefresh } from "./auto-refresh";
 import { logoutAction } from "./actions";
@@ -211,9 +211,7 @@ export function DashboardView({
                 <InfoRow
                   icon={<ClockIcon className="h-4 w-4" />}
                   label="Last telemetry"
-                  value={`${timeOnly(state.time || device.lastDataAt)} · ${relativeTime(
-                    state.time || device.lastDataAt,
-                  )}`}
+                  value={dateTime(state.time || device.lastDataAt)}
                 />
                 <InfoRow
                   icon={<ChartIcon className="h-4 w-4" />}
