@@ -15,6 +15,9 @@ and renders live station, device, and telemetry data in a Deye-style interface.
   - `POST /apis/device/list`
   - `GET /apis/remote/device/state/latest?dataSource=1`
 - Auto-refresh every 30 seconds plus a manual refresh button
+- Optional calm female voice warnings (with chimes) for low harvest, a battery
+  that cannot support heavy loads, an upcoming load shutdown, and a once-a-day
+  3 PM urgent check
 - Generation overview, energy-flow diagram, live metric cards, generation
   summary, inverter status, and a raw telemetry table
 - Logout through `POST /apis/login/logout`
@@ -61,3 +64,9 @@ npm run lint    # ESLint
 - Telemetry field names are mapped through `lib/dashboard.ts` so the UI keeps
   working if the API adds or renames fields.
 - The dashboard reads live data at request time with Cache Components enabled.
+- Voice alerts are opt-in: click **Enable voice** in the dashboard header once
+  per page load, because browsers require a user gesture before audio or speech
+  can play. The dashboard tab must stay open for the 2-minute, 10-minute, and
+  3 PM checks to run. The 3 PM check uses `SOLAR_TIME_ZONE` (`Asia/Manila` by
+  default), and picks the best available female English voice; if the browser
+  has none, it falls back to its default English voice.

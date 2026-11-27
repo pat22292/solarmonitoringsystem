@@ -24,6 +24,7 @@ import { AutoRefresh } from "./auto-refresh";
 import { logoutAction } from "./actions";
 import { EnergyFlow } from "./energy-flow";
 import { LogoutButton } from "./logout-button";
+import { VoiceAlerts } from "./voice-alerts";
 
 type Tone = "gold" | "mint" | "cyan" | "violet";
 
@@ -128,6 +129,13 @@ export function DashboardView({
           </div>
 
           <div className="flex items-center gap-2.5">
+            <VoiceAlerts
+              batterySoc={batterySoc}
+              batteryPower={batteryPower}
+              generationPower={generation}
+              loadPower={loadPower}
+              timeZone={process.env.SOLAR_TIME_ZONE ?? "Asia/Manila"}
+            />
             <AutoRefresh lastUpdated={timeOnly(fetchedAt)} />
             <div className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs text-solar-muted md:flex">
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-solar-gold/15 text-[10px] font-bold text-solar-gold">
