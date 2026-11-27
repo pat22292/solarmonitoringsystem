@@ -22,6 +22,7 @@ import { dateTime, money, num, timeOnly } from "@/lib/format";
 import type { DashboardData, TelemetryField } from "@/lib/solar-types";
 import { AutoRefresh } from "./auto-refresh";
 import { logoutAction } from "./actions";
+import { EnergyFlow } from "./energy-flow";
 import { LogoutButton } from "./logout-button";
 
 type Tone = "gold" | "mint" | "cyan" | "violet";
@@ -89,8 +90,8 @@ export function DashboardView({
     Number(station.totalEarnings ?? station.summaryProperty?.totalIncome ?? 0);
   const co2 = Number(
     station.summaryProperty?.co2EmissionReduction ??
-      station.summaryProperty?.savingStandardCarbon ??
-      0,
+    station.summaryProperty?.savingStandardCarbon ??
+    0,
   );
 
   const isOnline = device.isOnline ?? device.state === 0;
@@ -113,16 +114,14 @@ export function DashboardView({
               </p>
             </div>
             <span
-              className={`ml-2 hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
-                isOnline
+              className={`ml-2 hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${isOnline
                   ? "border-solar-mint/25 bg-solar-mint/10 text-solar-mint"
                   : "border-red-400/25 bg-red-400/10 text-red-300"
-              }`}
+                }`}
             >
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isOnline ? "live-dot bg-solar-mint" : "bg-red-400"
-                }`}
+                className={`h-1.5 w-1.5 rounded-full ${isOnline ? "live-dot bg-solar-mint" : "bg-red-400"
+                  }`}
               />
               {isOnline ? "Online" : "Offline"}
             </span>
@@ -382,272 +381,6 @@ function InfoRow({
   );
 }
 
-function EnergyFlow({
-  generation,
-  batteryPower,
-  batterySoc,
-  loadPower,
-  gridPower,
-  model,
-  state,
-}: {
-  generation: number;
-  batteryPower: number;
-  batterySoc: number;
-  loadPower: number;
-  gridPower: number;
-  model?: string;
-  state: DashboardData["state"];
-}) {
-  const hasPv = Math.abs(generation) > 0.01;
-  const hasBattery = Math.abs(batteryPower) > 0.01;
-  const hasLoad = Math.abs(loadPower) > 0.01;
-  const hasGrid = Math.abs(gridPower) > 0.01;
-  const batteryDirection = !hasBattery
-    ? "Idle"
-    : batteryPower > 0
-      ? "Discharging"
-      : "Charging";
-  const gridDirection = !hasGrid
-    ? "Idle"
-    : gridPower > 0
-      ? "Exporting"
-      : "Importing";
-
-  const pvNode = (
-    <FlowNode
-      tone="gold"
-      icon={<SunIcon className="h-5 w-5" />}
-      label="Solar array"
-      value={`${num(generation)} kW`}
-      detail={fieldDisplay(state, "pvStatus", "PV status unavailable")}
-    />
-  );
-  const batteryNode = (
-    <FlowNode
-      tone="mint"
-      icon={<BatteryIcon className="h-5 w-5" />}
-      label="Battery bank"
-      value={`${num(batterySoc, 0)}%`}
-      detail={`${num(Math.abs(batteryPower))} kW · ${batteryDirection}`}
-    />
-  );
-  const inverterNode = <InverterNode model={model} state={state} />;
-  const loadNode = (
-    <FlowNode
-      tone="cyan"
-      icon={<HomeIcon className="h-5 w-5" />}
-      label="Home load"
-      value={`${num(loadPower)} kW`}
-      detail={fieldDisplay(state, "loadStatus", "Load status unavailable")}
-    />
-  );
-  const gridNode = (
-    <FlowNode
-      tone="violet"
-      icon={<GridIcon className="h-5 w-5" />}
-      label="Utility grid"
-      value={`${num(Math.abs(gridPower))} kW`}
-      detail={gridDirection}
-    />
-  );
-
-  return (
-    <section className="panel p-6 sm:p-7">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold tracking-tight text-white">Energy flow</h2>
-          <p className="text-xs text-solar-muted">
-            Each path animates only while power is moving
-          </p>
-        </div>
-        <span className="pill border-solar-mint/20 bg-solar-mint/[0.07] text-solar-mint">
-          <span className="live-dot h-1.5 w-1.5 rounded-full bg-solar-mint" />
-          Real-time
-        </span>
-      </div>
-
-      <div className="mx-auto hidden max-w-4xl lg:grid lg:h-[500px] lg:grid-cols-[176px_80px_224px_80px_176px] lg:grid-rows-[110px_60px_160px_60px_110px] lg:items-center lg:justify-items-center">
-        <div className="col-start-3 row-start-1 w-44">{pvNode}</div>
-        <FlowConnector
-          active={hasPv}
-          tone="gold"
-          orientation="vertical"
-          label={`${num(generation)} kW`}
-          className="col-start-3 row-start-2 h-full w-7 justify-self-center"
-        />
-
-        <div className="col-start-1 row-start-3 w-44">{batteryNode}</div>
-        <FlowConnector
-          active={hasBattery}
-          tone="mint"
-          orientation="horizontal"
-          reverse={batteryPower < 0}
-          label={`${num(Math.abs(batteryPower))} kW`}
-          className="col-start-2 row-start-3 h-7 w-full self-center"
-        />
-
-        <div className="col-start-3 row-start-3 w-56">{inverterNode}</div>
-
-        <FlowConnector
-          active={hasLoad}
-          tone="cyan"
-          orientation="horizontal"
-          label={`${num(loadPower)} kW`}
-          className="col-start-4 row-start-3 h-7 w-full self-center"
-        />
-        <div className="col-start-5 row-start-3 w-44">{loadNode}</div>
-
-        <FlowConnector
-          active={hasGrid}
-          tone="violet"
-          orientation="vertical"
-          reverse={gridPower < 0}
-          label={`${num(Math.abs(gridPower))} kW`}
-          className="col-start-3 row-start-4 h-full w-7 justify-self-center"
-        />
-        <div className="col-start-3 row-start-5 w-44">{gridNode}</div>
-      </div>
-
-      <div className="grid grid-cols-2 items-center gap-x-4 gap-y-2 lg:hidden">
-        <div className="col-start-1 row-start-1">{pvNode}</div>
-        <div className="col-start-2 row-start-1">{batteryNode}</div>
-        <FlowConnector
-          active={hasPv}
-          tone="gold"
-          orientation="vertical"
-          className="col-start-1 row-start-2 h-9 w-6 justify-self-center"
-        />
-        <FlowConnector
-          active={hasBattery}
-          tone="mint"
-          orientation="vertical"
-          reverse={batteryPower < 0}
-          className="col-start-2 row-start-2 h-9 w-6 justify-self-center"
-        />
-        <div className="col-span-2 row-start-3 flex justify-center">{inverterNode}</div>
-        <FlowConnector
-          active={hasLoad}
-          tone="cyan"
-          orientation="vertical"
-          className="col-start-1 row-start-4 h-9 w-6 justify-self-center"
-        />
-        <FlowConnector
-          active={hasGrid}
-          tone="violet"
-          orientation="vertical"
-          reverse={gridPower < 0}
-          className="col-start-2 row-start-4 h-9 w-6 justify-self-center"
-        />
-        <div className="col-start-1 row-start-5">{loadNode}</div>
-        <div className="col-start-2 row-start-5">{gridNode}</div>
-      </div>
-    </section>
-  );
-}
-
-function InverterNode({
-  model,
-  state,
-}: {
-  model?: string;
-  state: DashboardData["state"];
-}) {
-  return (
-    <div className="panel-soft glow-gold relative flex h-full w-full flex-col items-center justify-center border-solar-gold/25 px-5 py-4 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-solar-gold/15 text-solar-gold">
-        <BoltIcon className="h-6 w-6" />
-      </div>
-      <p className="mt-3 text-sm font-bold text-white">Hybrid inverter</p>
-      <p className="mt-1 text-[11px] text-solar-muted">
-        {fieldDisplay(state, "machineType", model || "Inverter")}
-      </p>
-      <p className="mt-2 text-xs font-semibold text-solar-gold">
-        {fieldDisplay(state, "workingState", "—")}
-      </p>
-    </div>
-  );
-}
-
-function FlowConnector({
-  active,
-  tone,
-  orientation,
-  reverse = false,
-  label,
-  className = "",
-}: {
-  active: boolean;
-  tone: Tone;
-  orientation: "horizontal" | "vertical";
-  reverse?: boolean;
-  label?: string;
-  className?: string;
-}) {
-  const style = toneStyles[tone];
-  const lineClass = !active
-    ? "bg-white/10"
-    : orientation === "vertical"
-      ? `bg-gradient-to-b ${style.bar}`
-      : `bg-gradient-to-r ${style.bar}`;
-  const animationName = orientation === "vertical"
-    ? reverse ? "flow-y-reverse" : "flow-y-forward"
-    : reverse ? "flow-x-reverse" : "flow-x-forward";
-
-  return (
-    <div className={`relative flex items-center justify-center ${className}`} aria-hidden="true">
-      <div
-        className={`${orientation === "vertical" ? "h-full w-px" : "h-px w-full"} ${lineClass}`}
-      />
-      {active ? (
-        <span
-          className={`flow-dot ${orientation === "vertical" ? "flow-dot-vertical" : "flow-dot-horizontal"} ${style.text} bg-current`}
-          style={{ animationName }}
-        />
-      ) : null}
-      {label ? (
-        <span
-          className={`absolute text-[10px] font-semibold tabular-nums ${
-            orientation === "vertical"
-              ? "top-1/2 left-full ml-2 -translate-y-1/2"
-              : "-top-5 left-1/2 -translate-x-1/2"
-          } ${active ? style.text : "text-solar-muted"}`}
-        >
-          {label}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function FlowNode({
-  tone,
-  icon,
-  label,
-  value,
-  detail,
-}: {
-  tone: Tone;
-  icon: ReactNode;
-  label: string;
-  value: string;
-  detail: string;
-}) {
-  const style = toneStyles[tone];
-  return (
-    <div className={`panel-soft h-full p-3.5 ${style.ring}`}>
-      <div className={`flex h-8 w-8 items-center justify-center rounded-xl ${style.icon}`}>
-        {icon}
-      </div>
-      <p className="mt-2 text-[11px] text-solar-muted">{label}</p>
-      <p className="mt-0.5 text-lg font-bold text-white tabular-nums">{value}</p>
-      <p className="mt-0.5 line-clamp-1 text-[10px] text-solar-muted/80" title={detail}>
-        {detail}
-      </p>
-    </div>
-  );
-}
-
 function BatteryCard({
   soc,
   power,
@@ -670,7 +403,7 @@ function BatteryCard({
           {status}
         </span>
       </div>
-      <p className="mt-4 text-xs text-solar-muted">Battery level</p>
+      <p className="mt-4 text-xl text-solar-muted">Battery level</p>
       <p className="mt-0.5 text-4xl leading-tight font-bold text-white tabular-nums">
         {num(soc, 0)}<span className="ml-1 text-xl font-medium text-solar-mint">%</span>
       </p>

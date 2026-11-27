@@ -42,7 +42,7 @@ export function LoginForm({ defaultAccount = "" }: { defaultAccount?: string }) 
             autoComplete="username"
             required
             defaultValue={state.account ?? defaultAccount}
-            placeholder="e.g. pat22292"
+            placeholder="email or username"
             className="field-input pl-11"
           />
         </div>

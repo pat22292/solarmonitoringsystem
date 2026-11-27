@@ -187,3 +187,73 @@ export function LeafIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function PvPanelIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="18.5" cy="5.5" r="2.2" />
+      <path d="M18.5 1.8v.8M22.2 5.5h-.8M21.1 2.9l-.6.6M15.9 2.9l.6.6M21.1 8.1l-.6-.6" />
+      <path d="M5 10h11.5l2.5 8.5H2.5L5 10Z" />
+      <path d="M8.8 10 7.6 18.5M12.7 10l1.2 8.5M3.8 14.2h13.9M10.75 18.5V21M7.5 21h6.5" />
+    </svg>
+  );
+}
+
+export function GridTowerIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 3 7.5 21M12 3l4.5 18" />
+      <path d="M6.5 7.5h11M5 12h14" />
+      <path d="M9.6 12 15.2 16.5M14.4 12 8.8 16.5M10.4 7.5l3.2 4.5M13.6 7.5 10.4 12" />
+      <path d="M5.5 21h13" />
+    </svg>
+  );
+}
+
+export function InverterUnitIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="5" y="3" width="14" height="18" rx="2" />
+      <circle cx="12" cy="9.5" r="3" />
+      <path d="M10.8 9.5h2.4M5 15.5h14" />
+      <path d="M8 21v1M16 21v1" />
+    </svg>
+  );
+}
+
+export function LoadHomeBulbIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m3 10.5 8.5-7 8.5 7" />
+      <path d="M5 9.5V20h7.5M18 9.5V12" />
+      <path d="M17.5 13.5a2.8 2.8 0 0 0-1.6 5.1c.4.3.6.7.6 1.1h2c0-.4.2-.8.6-1.1a2.8 2.8 0 0 0-1.6-5.1Z" />
+      <path d="M16.5 21h2" />
+    </svg>
+  );
+}
+
+export function BatteryLevelIcon({
+  soc,
+  fillColor = "#38bdf8",
+  ...props
+}: IconProps & { soc: number; fillColor?: string }) {
+  const clamped = Math.min(100, Math.max(0, soc));
+  const fillWidth = (12.4 * clamped) / 100;
+  return (
+    <svg {...base} {...props}>
+      <rect x="2.5" y="6.5" width="17" height="11" rx="2" />
+      <path d="M21 10v4" strokeWidth={2.2} />
+      {fillWidth > 0.4 ? (
+        <rect
+          x="4.8"
+          y="8.8"
+          width={fillWidth}
+          height="6.4"
+          rx="1"
+          fill={fillColor}
+          stroke="none"
+        />
+      ) : null}
+    </svg>
+  );
+}
