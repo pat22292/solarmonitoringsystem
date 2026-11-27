@@ -1,6 +1,10 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
 import {
   BatteryLevelIcon,
+  CloseIcon,
+  ExpandIcon,
   GridTowerIcon,
   InverterUnitIcon,
   LoadHomeBulbIcon,
@@ -165,6 +169,24 @@ export function EnergyFlow({
   model?: string;
   state: DashboardData["state"];
 }) {
+  const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setFullscreen(false);
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [fullscreen]);
+
   const hasPv = Math.abs(generation) > 0.01;
   const hasBattery = Math.abs(batteryPower) > 0.01;
   const hasLoad = Math.abs(loadPower) > 0.01;
@@ -211,35 +233,67 @@ export function EnergyFlow({
   };
 
   return (
-    <section className="panel relative overflow-hidden p-6 sm:p-8">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold tracking-tight text-white">Energy flow</h2>
-          <p className="text-xs text-solar-muted">
-            Each path animates only while power is moving
-          </p>
+    <section
+      className={fullscreen ? "energy-flow-fullscreen" : "panel relative overflow-hidden p-6 sm:p-8"}
+      role={fullscreen ? "dialog" : undefined}
+      aria-modal={fullscreen ? true : undefined}
+      aria-label={fullscreen ? "Energy flow fullscreen view" : undefined}
+    >
+      {fullscreen ? (
+        <button
+          type="button"
+          onClick={() => setFullscreen(false)}
+          className="pill fixed top-4 right-4 z-10 h-12 border-white/20 bg-[#0d1b2b]/95 px-5 text-sm text-white shadow-lg transition-colors hover:border-solar-cyan/50 hover:text-solar-cyan"
+          aria-label="Exit fullscreen"
+        >
+          <CloseIcon className="h-5 w-5" />
+          <span>Exit fullscreen</span>
+        </button>
+      ) : (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-white">Energy flow</h2>
+            <p className="text-xs text-solar-muted">
+              Each path animates only while power is moving
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="pill border-solar-mint/20 bg-solar-mint/[0.07] text-solar-mint">
+              <span className="live-dot h-1.5 w-1.5 rounded-full bg-solar-mint" />
+              Real-time
+            </span>
+            <button
+              type="button"
+              onClick={() => setFullscreen(true)}
+              className="pill h-10 px-4 text-sm transition-colors hover:border-solar-cyan/40 hover:text-solar-cyan"
+              aria-label="View fullscreen"
+            >
+              <ExpandIcon className="h-4 w-4" />
+              <span>Fullscreen</span>
+            </button>
+          </div>
         </div>
-        <span className="pill border-solar-mint/20 bg-solar-mint/[0.07] text-solar-mint">
-          <span className="live-dot h-1.5 w-1.5 rounded-full bg-solar-mint" />
-          Real-time
-        </span>
-      </div>
+      )}
 
-      <div className="hidden sm:block">
-        <FlowDiagram
-          layout={DESKTOP_LAYOUT}
-          idPrefix="flow-desktop"
-          compact={false}
-          {...sharedProps}
-        />
-      </div>
-      <div className="block sm:hidden">
-        <FlowDiagram
-          layout={MOBILE_LAYOUT}
-          idPrefix="flow-mobile"
-          compact
-          {...sharedProps}
-        />
+      <div className={fullscreen ? "flex h-full w-full flex-1 items-center justify-center" : "flex flex-1 w-full items-center justify-center"}>
+        <div className="hidden w-full sm:block">
+          <FlowDiagram
+            layout={DESKTOP_LAYOUT}
+            idPrefix="flow-desktop"
+            compact={false}
+            fullscreen={fullscreen}
+            {...sharedProps}
+          />
+        </div>
+        <div className="block w-full sm:hidden">
+          <FlowDiagram
+            layout={MOBILE_LAYOUT}
+            idPrefix="flow-mobile"
+            compact
+            fullscreen={fullscreen}
+            {...sharedProps}
+          />
+        </div>
       </div>
     </section>
   );
@@ -249,6 +303,7 @@ function FlowDiagram({
   layout,
   idPrefix,
   compact,
+  fullscreen,
   generation,
   batteryPower,
   batterySoc,
@@ -270,6 +325,7 @@ function FlowDiagram({
   layout: DiagramLayout;
   idPrefix: string;
   compact: boolean;
+  fullscreen: boolean;
   generation: number;
   batteryPower: number;
   batterySoc: number;
@@ -315,15 +371,38 @@ function FlowDiagram({
   const invBoxClass = compact ? "rounded-2xl" : "rounded-[1.6rem]";
   const iconClass = "h-[54%] w-[54%]";
   const invIconClass = "h-[54%] w-[54%]";
-  const valueClass = compact ? "text-lg" : "text-2xl md:text-3xl";
-  const unitClass = compact ? "text-xs" : "text-sm md:text-base";
-  const labelClass = compact ? "text-xs" : "text-sm";
+  const valueClass = fullscreen
+    ? compact
+      ? "text-2xl"
+      : "text-4xl md:text-5xl xl:text-6xl"
+    : compact
+      ? "text-lg"
+      : "text-2xl md:text-3xl";
+  const unitClass = fullscreen
+    ? compact
+      ? "text-sm"
+      : "text-xl md:text-2xl"
+    : compact
+      ? "text-xs"
+      : "text-sm md:text-base";
+  const labelClass = fullscreen
+    ? compact
+      ? "text-sm"
+      : "text-lg"
+    : compact
+      ? "text-xs"
+      : "text-sm";
 
   return (
     <div
       className="relative mx-auto w-full select-none"
       style={{
-        maxWidth: compact ? "440px" : `${layout.width}px`,
+        maxWidth: fullscreen
+          ? `min(100vw, calc((100dvh - 3rem) * ${layout.width} / ${layout.height}))`
+          : compact
+            ? "440px"
+            : `${layout.width}px`,
+        width: "100%",
         aspectRatio: `${layout.width} / ${layout.height}`,
       }}
     >
@@ -420,6 +499,7 @@ function FlowDiagram({
             valueClass={valueClass}
             unitClass={unitClass}
             labelClass={labelClass}
+            fullscreen={fullscreen}
           />
         }
       />
@@ -440,6 +520,7 @@ function FlowDiagram({
             valueClass={valueClass}
             unitClass={unitClass}
             labelClass={labelClass}
+            fullscreen={fullscreen}
           />
         }
       />
@@ -461,10 +542,10 @@ function FlowDiagram({
           top: `${(layout.inverter.y / layout.height) * 100 + halfInvPctY + 2.2}%`,
         }}
       >
-        <p className={`font-semibold text-slate-100 ${compact ? "text-xs" : "text-base"}`}>
+        <p className={`font-semibold text-slate-100 ${fullscreen ? (compact ? "text-base" : "text-xl") : compact ? "text-xs" : "text-base"}`}>
           Inverter
         </p>
-        <p className={`mt-0.5 text-solar-muted ${compact ? "text-[10px]" : "text-xs"}`}>
+        <p className={`mt-0.5 text-solar-muted ${fullscreen ? (compact ? "text-xs" : "text-sm") : compact ? "text-[10px]" : "text-xs"}`}>
           {machineType} · {workingState}
         </p>
       </div>
@@ -479,7 +560,7 @@ function FlowDiagram({
         title={batteryLabel}
         header={
           <span
-            className={`font-bold tabular-nums text-sky-400 ${compact ? "text-sm" : "text-xl md:text-5xl"
+            className={`font-bold tabular-nums text-sky-400 ${fullscreen ? (compact ? "text-lg" : "text-4xl md:text-5xl") : compact ? "text-sm" : "text-xl md:text-5xl"
               }`}
           >
             {num(batterySoc, 0)}%
@@ -499,6 +580,7 @@ function FlowDiagram({
             valueClass={valueClass}
             unitClass={unitClass}
             labelClass={labelClass}
+            fullscreen={fullscreen}
           />
         }
       />
@@ -520,6 +602,7 @@ function FlowDiagram({
             valueClass={valueClass}
             unitClass={unitClass}
             labelClass={labelClass}
+            fullscreen={fullscreen}
           />
         }
       />
@@ -590,6 +673,7 @@ function NodeCaption({
   valueClass,
   unitClass,
   labelClass,
+  fullscreen,
 }: {
   value: string;
   label: string;
@@ -597,6 +681,7 @@ function NodeCaption({
   valueClass: string;
   unitClass: string;
   labelClass: string;
+  fullscreen: boolean;
 }) {
   return (
     <>
@@ -607,7 +692,7 @@ function NodeCaption({
       <p className={`mt-1.5 font-medium text-slate-300 ${labelClass}`}>{label}</p>
       {sublabel ? (
         <p
-          className="mx-auto mt-0.5 max-w-[160px] truncate text-[11px] text-solar-muted/85"
+          className={`mx-auto mt-0.5 truncate text-solar-muted/85 ${fullscreen ? "max-w-[320px] text-sm" : "max-w-[160px] text-[11px]"}`}
           title={sublabel}
         >
           {sublabel}

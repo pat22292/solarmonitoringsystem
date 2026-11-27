@@ -26,6 +26,7 @@ export async function loginAction(
       accessToken: result.accessToken,
       tokenExpiresAt: result.accessTokenWillExpiredAt,
       refreshToken: result.refreshToken,
+      refreshTokenExpiresAt: result.refreshTokenWillExpiredAt,
       userId: result.userId,
       account: result.account || account,
     });
@@ -42,5 +43,5 @@ export async function loginAction(
     return { account, error: "Unable to sign in right now. Please try again." };
   }
 
-  redirect("/dashboard");
+  redirect("/dashboard?voice=prompt");
 }

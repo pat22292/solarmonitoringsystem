@@ -84,6 +84,26 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
+.energy-flow-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background:
+    radial-gradient(circle at 12% -10%, rgba(92, 200, 242, 0.16), transparent 38%),
+    radial-gradient(circle at 88% 0%, rgba(255, 194, 71, 0.12), transparent 32%),
+    var(--color-background);
+}
+
 .panel-soft {
   border: 1px solid rgba(140, 163, 183, 0.1);
   background: rgba(13, 27, 43, 0.7);
@@ -127,7 +147,10 @@ body {
   border: 1px solid rgba(140, 163, 183, 0.2);
   background: rgba(6, 15, 26, 0.75);
   padding: 0.85rem 1rem;
+  padding-left: 3.25rem;
+  padding-right: 3.25rem;
   color: #f1f7fb;
+  font-size: 1rem;
   outline: none;
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }

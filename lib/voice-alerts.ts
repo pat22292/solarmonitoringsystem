@@ -26,6 +26,25 @@ const WEAK_HARVEST_KW = 2;
 const MODERATE_LOAD_KW = 0.7;
 const HEAVY_LOAD_KW = 1.5;
 const DISCHARGING_SOC = 95;
+/** The low-harvest announcement is useful only during daylight hours. */
+const HARVEST_ALERT_START_HOUR = 7; // 7:00 AM
+const HARVEST_ALERT_END_HOUR = 17; // exclusive, so 4:59 PM is the last valid minute
+const BATTERY_ALERT_START_HOUR = 7; // warnings come back at 7:00 AM
+
+/**
+ * At night the battery is expected to carry the home, so a zero harvest should
+ * not trigger a discharge warning. Warnings resume at 7 AM local time.
+ */
+function isBatteryAlertQuietPeriod(
+  telemetry: SolarTelemetry,
+  localHour: number,
+): boolean {
+  return (
+    telemetry.generationPower <= 0 &&
+    (localHour < BATTERY_ALERT_START_HOUR ||
+      localHour >= HARVEST_ALERT_END_HOUR)
+  );
+}
 
 function needsLoadShutdownSoon(telemetry: SolarTelemetry): boolean {
   return (
@@ -43,7 +62,10 @@ function needsLoadShutdownSoon(telemetry: SolarTelemetry): boolean {
 export function evaluatePeriodicAlerts(
   telemetry: SolarTelemetry,
   cadence: "2m" | "10m",
+  localHour: number,
 ): VoiceAlert | null {
+  if (isBatteryAlertQuietPeriod(telemetry, localHour)) return null;
+
   if (cadence === "10m") {
     if (!needsLoadShutdownSoon(telemetry)) return null;
     return {
@@ -71,7 +93,11 @@ export function evaluatePeriodicAlerts(
     };
   }
 
-  if (telemetry.generationPower < LOW_HARVEST_KW) {
+  if (
+    telemetry.generationPower < LOW_HARVEST_KW &&
+    localHour >= HARVEST_ALERT_START_HOUR &&
+    localHour < HARVEST_ALERT_END_HOUR
+  ) {
     return {
       id: "harvestLow",
       message: "We're not harvesting enough. Solar generation is below one kilowatt.",

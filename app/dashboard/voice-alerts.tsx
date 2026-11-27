@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { AlertIcon } from "@/components/icons";
+import { AlertIcon, CloseIcon } from "@/components/icons";
 import {
   evaluatePeriodicAlerts,
   evaluateThreePmAlert,
@@ -187,6 +187,7 @@ function closeAudioContext(context: AudioContext | null) {
 
 type VoiceAlertsProps = SolarTelemetry & {
   timeZone: string;
+  promptAfterLogin?: boolean;
 };
 
 export function VoiceAlerts({
@@ -195,6 +196,7 @@ export function VoiceAlerts({
   generationPower,
   loadPower,
   timeZone,
+  promptAfterLogin = false,
 }: VoiceAlertsProps) {
   const supported = useSyncExternalStore(
     subscribeToBrowserCapability,
@@ -202,6 +204,8 @@ export function VoiceAlerts({
     getServerCapability,
   );
   const [enabled, setEnabled] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [promptDismissed, setPromptDismissed] = useState(false);
 
   const telemetryRef = useRef<SolarTelemetry>({
     batterySoc,
@@ -213,6 +217,7 @@ export function VoiceAlerts({
   const lastAnnouncedRef = useRef<Partial<Record<VoiceAlertId, number>>>({});
   const lastThreePmDateRef = useRef<string | null>(null);
   const chimeTimerRef = useRef<number | null>(null);
+  const promptEnableRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     telemetryRef.current = {
@@ -222,6 +227,40 @@ export function VoiceAlerts({
       loadPower,
     };
   }, [batterySoc, batteryPower, generationPower, loadPower]);
+
+  const dismissPrompt = useCallback(() => {
+    setPromptOpen(false);
+    setPromptDismissed(true);
+  }, []);
+
+  useEffect(() => {
+    if (!promptAfterLogin || !supported || enabled || promptDismissed) return;
+
+    // Delay one tick so the dashboard renders first, then keep refreshes quiet.
+    const timer = window.setTimeout(() => {
+      setPromptOpen(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [promptAfterLogin, supported, enabled, promptDismissed]);
+
+  useEffect(() => {
+    if (!promptOpen) return;
+
+    promptEnableRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") dismissPrompt();
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [promptOpen, dismissPrompt]);
 
   useEffect(() => {
     return () => {
@@ -263,7 +302,12 @@ export function VoiceAlerts({
     };
 
     const runPeriodicCheck = (cadence: "2m" | "10m") => {
-      const alert = evaluatePeriodicAlerts(telemetryRef.current, cadence);
+      const local = zonedTime(new Date(), timeZone);
+      const alert = evaluatePeriodicAlerts(
+        telemetryRef.current,
+        cadence,
+        local.hour,
+      );
       if (!alert) return;
       const cooldown =
         cadence === "2m" ? TWO_MINUTE_MS - 2_000 : TEN_MINUTE_MS - 5_000;
@@ -347,25 +391,95 @@ export function VoiceAlerts({
   if (!supported) return null;
 
   return (
-    <button
-      type="button"
-      onClick={enabled ? disable : enable}
-      aria-pressed={enabled}
-      title={
-        enabled
-          ? "Voice alerts are on. Click to mute."
-          : "Turn on calm voice warnings for solar alerts."
-      }
-      className={`pill transition-colors ${
-        enabled
-          ? "border-solar-mint/40 bg-solar-mint/10 text-solar-mint"
-          : "hover:border-solar-gold/40 hover:text-solar-gold"
-      }`}
-    >
-      <AlertIcon className="h-3.5 w-3.5" />
-      <span className="hidden sm:inline">
-        {enabled ? "Voice on" : "Enable voice"}
-      </span>
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={enabled ? disable : enable}
+        aria-pressed={enabled}
+        title={
+          enabled
+            ? "Voice alerts are on. Click to mute."
+            : "Turn on calm voice warnings for solar alerts."
+        }
+        className={`pill transition-colors ${
+          enabled
+            ? "border-solar-mint/40 bg-solar-mint/10 text-solar-mint"
+            : "hover:border-solar-gold/40 hover:text-solar-gold"
+        }`}
+      >
+        <AlertIcon className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">
+          {enabled ? "Voice on" : "Enable voice"}
+        </span>
+      </button>
+
+      {promptOpen ? (
+        <div
+          className="fixed inset-0 z-[300] flex items-center justify-center bg-[#030912]/80 p-5 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) dismissPrompt();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="voice-prompt-title"
+            aria-describedby="voice-prompt-description"
+            className="panel rise-in relative w-full max-w-xl p-7 text-center sm:p-9"
+          >
+            <button
+              type="button"
+              onClick={dismissPrompt}
+              aria-label="Close voice alert reminder"
+              className="absolute top-4 right-4 rounded-full p-2 text-solar-muted transition-colors hover:bg-white/5 hover:text-white"
+            >
+              <CloseIcon className="h-5 w-5" />
+            </button>
+
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-solar-gold/15 text-solar-gold">
+              <AlertIcon className="h-7 w-7" />
+            </div>
+            <h2
+              id="voice-prompt-title"
+              className="mt-5 text-2xl font-bold text-white sm:text-3xl"
+            >
+              Turn on voice alerts?
+            </h2>
+            <p
+              id="voice-prompt-description"
+              className="mt-3 text-base leading-relaxed text-solar-muted sm:text-lg"
+            >
+              Voice alerts are currently off. Turn them on to hear calm spoken
+              warnings about low solar harvest and heavy battery loads.
+            </p>
+
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-center">
+              <button
+                ref={promptEnableRef}
+                type="button"
+                onClick={() => {
+                  void enable();
+                  dismissPrompt();
+                }}
+                className="primary-button h-12 px-6 text-base sm:text-lg"
+              >
+                <AlertIcon className="h-5 w-5" />
+                Enable voice alerts
+              </button>
+              <button
+                type="button"
+                onClick={dismissPrompt}
+                className="pill h-12 justify-center px-6 text-base transition-colors hover:border-solar-cyan/40 hover:text-solar-cyan sm:text-lg"
+              >
+                Maybe later
+              </button>
+            </div>
+            <p className="mt-5 text-sm text-solar-muted/70">
+              You can change this anytime with the Voice button in the top bar.
+            </p>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }

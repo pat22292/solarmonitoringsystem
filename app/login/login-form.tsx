@@ -14,7 +14,7 @@ import { loginAction, type LoginState } from "./actions";
 
 const initialState: LoginState = {};
 
-export function LoginForm({ defaultAccount = "" }: { defaultAccount?: string }) {
+export function LoginForm() {
   const [state, action, pending] = useActionState(loginAction, initialState);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -41,9 +41,10 @@ export function LoginForm({ defaultAccount = "" }: { defaultAccount?: string }) 
             name="account"
             autoComplete="username"
             required
-            defaultValue={state.account ?? defaultAccount}
+            defaultValue={state.account}
             placeholder="email or username"
-            className="field-input pl-11"
+            className="field-input"
+            style={{ paddingLeft: "3.25rem", paddingRight: "3.25rem" }}
           />
         </div>
       </div>
@@ -64,7 +65,8 @@ export function LoginForm({ defaultAccount = "" }: { defaultAccount?: string }) 
             autoComplete="current-password"
             required
             placeholder="Enter your password"
-            className="field-input px-11"
+            className="field-input"
+            style={{ paddingLeft: "3.25rem", paddingRight: "3.25rem" }}
           />
           <button
             type="button"

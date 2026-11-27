@@ -199,6 +199,17 @@ export async function login(
   });
 }
 
+/** Exchange a still-valid refresh token for a fresh access token. */
+export async function refreshAccessToken(
+  accessToken: string,
+  refreshToken: string,
+): Promise<LoginData> {
+  return request<LoginData>("/login/refresh/access/token", {
+    method: "POST",
+    body: { accessToken, refreshToken },
+  });
+}
+
 export async function logout(
   accessToken: string,
   userId: string,

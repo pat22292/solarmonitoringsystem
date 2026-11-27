@@ -8,8 +8,6 @@ import {
 import { LoginForm } from "./login-form";
 
 export default function LoginPage() {
-  const defaultAccount = process.env.DEMO_ACCOUNT ?? "";
-
   return (
     <main className="grid-backdrop flex min-h-screen items-center justify-center px-5 py-10 sm:px-8">
       <div className="grid w-full max-w-6xl gap-6 lg:grid-cols-[1.08fr_0.92fr]">
@@ -96,11 +94,14 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <LoginForm defaultAccount={defaultAccount} />
+          <LoginForm />
 
           <div className="mt-8 flex items-center gap-3 border-t border-white/[0.07] pt-6 text-xs text-solar-muted">
             <LockIcon className="h-4 w-4 shrink-0" />
             Encrypted session · Asia/Manila time zone
+            <a href="/legacy" className="ml-auto text-solar-cyan hover:underline">
+              Legacy tablet view
+            </a>
           </div>
         </section>
       </div>

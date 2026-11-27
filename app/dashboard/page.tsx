@@ -4,20 +4,31 @@ import { Suspense } from "react";
 import { AlertIcon, RefreshIcon, SunIcon } from "@/components/icons";
 import { getDashboardData } from "@/lib/dashboard";
 import { isAuthError, SolarApiError } from "@/lib/solar-api";
-import { getSession } from "@/lib/session";
+import { getSession, needsTokenRefresh } from "@/lib/session";
 import { DashboardView } from "./dashboard-view";
 
-export default function DashboardPage() {
+export default function DashboardPage({
+  searchParams,
+}: PageProps<"/dashboard">) {
   return (
     <Suspense fallback={<DashboardSkeleton />}>
-      <DashboardContent />
+      <DashboardContent searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function DashboardContent() {
+async function DashboardContent({
+  searchParams,
+}: Pick<PageProps<"/dashboard">, "searchParams">) {
+  const { voice } = await searchParams;
   const session = await getSession();
   if (!session) redirect("/login");
+
+  if (needsTokenRefresh(session)) {
+    const next =
+      voice === "prompt" ? "/dashboard?voice=prompt" : "/dashboard";
+    redirect(`/api/session/refresh?next=${encodeURIComponent(next)}`);
+  }
 
   let data: Awaited<ReturnType<typeof getDashboardData>>;
   try {
@@ -32,7 +43,13 @@ async function DashboardContent() {
     return <DashboardError message={message} />;
   }
 
-  return <DashboardView data={data} account={session.account} />;
+  return (
+    <DashboardView
+      data={data}
+      account={session.account}
+      promptVoice={voice === "prompt"}
+    />
+  );
 }
 
 function DashboardSkeleton() {

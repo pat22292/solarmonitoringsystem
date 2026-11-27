@@ -10,6 +10,8 @@ and renders live station, device, and telemetry data in a Deye-style interface.
   - AES/MD5 app-secret derivation and HMAC/SHA256 + MD5 request signing
   - Raw passwords are MD5-hashed automatically; 32-character hashes are sent as-is
 - Signed, httpOnly session cookie (no tokens exposed to the browser)
+- Access tokens refresh automatically with the refresh token, so users stay
+  signed in until the refresh token itself expires
 - Live dashboard powered by:
   - `POST /apis/station/list`
   - `POST /apis/device/list`
@@ -18,9 +20,29 @@ and renders live station, device, and telemetry data in a Deye-style interface.
 - Optional calm female voice warnings (with chimes) for low harvest, a battery
   that cannot support heavy loads, an upcoming load shutdown, and a once-a-day
   3 PM urgent check
-- Generation overview, energy-flow diagram, live metric cards, generation
-  summary, inverter status, and a raw telemetry table
+  - Battery-discharge warnings stay quiet overnight when PV is zero and resume
+    at 7 AM local time
+- Generation overview, energy-flow diagram with a fullscreen focus mode, live
+  metric cards, generation summary, inverter status, and a raw telemetry table
 - Logout through `POST /apis/login/logout`
+- A separate `/legacy` client for old Android tablets (tested target: Android 5.x WebView)
+  - Raw HTML, plain CSS, and ES5 JavaScript — no React, Next.js client bundle, or Tailwind
+  - Same server-side API proxy and httpOnly session, so no secrets reach the tablet
+  - Live metrics, a modern-style animated energy-flow diagram with live status captions and fullscreen focus mode, status, telemetry, voice/chime alerts, alert settings, manual refresh, and logout
+
+## Legacy tablet view
+
+Next.js 16 officially targets Chrome 111+ / Safari 16.4+, and Tailwind 4 emits CSS layers that Android 5.x WebViews ignore. Instead of downgrading the main app, open:
+
+```
+http://<this-server>:3000/legacy
+```
+
+The page contains no Next.js client scripts; it only loads `/legacy/legacy.css` and `/legacy/legacy.js`, and talks to `/api/legacy/login`, `/api/legacy/state`, and `/api/legacy/logout`. The server still performs all signed Siseli API calls.
+
+Voice alerts remain opt-in: tap **Enable spoken alerts** once on the tablet. If the old browser has no `speechSynthesis`, the page automatically switches to chime-only alerts but still shows every alert message on screen. Keep the page open for the 2-minute, 10-minute, and 3 PM checks to run.
+
+> If you serve the production build over plain HTTP on a LAN, the `Secure` session cookie will not be stored by the tablet. Use HTTPS, or run `npm run dev` for local LAN testing.
 
 ## Run locally
 
@@ -44,7 +66,6 @@ Settings are in `.env.local` (ignored by git). A template is provided at
 | `SOLAR_APP_SECRET_ENCRYPTED` | Encrypted application secret from the API document |
 | `SOLAR_TIME_ZONE` | Header time zone, defaults to `Asia/Manila` |
 | `SESSION_SECRET` | Secret used to sign the local session cookie |
-| `DEMO_ACCOUNT` | Optional pre-filled account on the login form |
 
 > Generate a fresh random `SESSION_SECRET` before deploying.
 
@@ -69,4 +90,6 @@ npm run lint    # ESLint
   can play. The dashboard tab must stay open for the 2-minute, 10-minute, and
   3 PM checks to run. The 3 PM check uses `SOLAR_TIME_ZONE` (`Asia/Manila` by
   default), and picks the best available female English voice; if the browser
-  has none, it falls back to its default English voice.
+  has none, it falls back to its default English voice. The `harvestLow`
+  announcement is only allowed from 7:00 AM to 4:59 PM in that time zone; zero
+  harvest at night is treated as normal.

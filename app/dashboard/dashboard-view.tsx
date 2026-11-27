@@ -58,9 +58,11 @@ const toneStyles: Record<Tone, { icon: string; ring: string; bar: string; text: 
 export function DashboardView({
   data,
   account,
+  promptVoice = false,
 }: {
   data: DashboardData;
   account: string;
+  promptVoice?: boolean;
 }) {
   const { station, device, state, fetchedAt } = data;
   const generation = fieldValue(state, "generationPower");
@@ -135,6 +137,7 @@ export function DashboardView({
               generationPower={generation}
               loadPower={loadPower}
               timeZone={process.env.SOLAR_TIME_ZONE ?? "Asia/Manila"}
+              promptAfterLogin={promptVoice}
             />
             <AutoRefresh lastUpdated={timeOnly(fetchedAt)} />
             <div className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs text-solar-muted md:flex">
