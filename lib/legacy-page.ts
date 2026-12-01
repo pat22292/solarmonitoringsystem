@@ -76,6 +76,7 @@ export function legacyDashboardPage(account: string): string {
     "Solar Monitor - Live",
     "dashboard",
     [
+      '<button id="flowRefreshBtn" type="button" class="flow-refresh" aria-label="Refresh energy flow data" title="Refresh energy flow data" style="display:none;position:fixed;right:152px;top:14px;z-index:2147483647;padding:9px 14px;min-height:38px;border:1px solid #33425c;border-radius:999px;background:#16233a;color:#dbe6f7;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;cursor:pointer;-webkit-box-shadow:0 8px 22px rgba(0,0,0,0.55);box-shadow:0 8px 22px rgba(0,0,0,0.55)">Refresh</button>',
       '<button id="flowExitBtn" type="button" class="flow-exit" title="Exit fullscreen view" style="display:none;position:fixed;right:14px;top:14px;z-index:2147483647;padding:9px 14px;min-height:38px;border:1px solid #f5b942;border-radius:999px;background:#f5b942;color:#1a1204;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;cursor:pointer;-webkit-box-shadow:0 8px 22px rgba(0,0,0,0.55);box-shadow:0 8px 22px rgba(0,0,0,0.55)">Exit fullscreen</button>',
       '<div class="topbar">',
       '<div class="brand">',

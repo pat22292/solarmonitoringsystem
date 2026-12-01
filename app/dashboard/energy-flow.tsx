@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import {
   BatteryLevelIcon,
   CloseIcon,
@@ -9,10 +10,12 @@ import {
   InverterUnitIcon,
   LoadHomeBulbIcon,
   PvPanelIcon,
+  RefreshIcon,
 } from "@/components/icons";
 import { fieldDisplay } from "@/lib/dashboard";
 import { num } from "@/lib/format";
 import type { DashboardData } from "@/lib/solar-types";
+import { refreshDashboardData } from "./actions";
 
 type Point = { x: number; y: number };
 
@@ -170,6 +173,8 @@ export function EnergyFlow({
   state: DashboardData["state"];
 }) {
   const [fullscreen, setFullscreen] = useState(false);
+  const [refreshing, startTransition] = useTransition();
+  const router = useRouter();
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -186,6 +191,13 @@ export function EnergyFlow({
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [fullscreen]);
+
+  function refreshFlow() {
+    startTransition(async () => {
+      await refreshDashboardData();
+      router.refresh();
+    });
+  }
 
   const hasPv = Math.abs(generation) > 0.01;
   const hasBattery = Math.abs(batteryPower) > 0.01;
@@ -242,15 +254,29 @@ export function EnergyFlow({
       aria-label={fullscreen ? "Energy flow fullscreen view" : undefined}
     >
       {fullscreen ? (
-        <button
-          type="button"
-          onClick={() => setFullscreen(false)}
-          className="pill fixed top-4 right-4 z-10 h-12 border-white/20 bg-[#0d1b2b]/95 px-5 text-sm text-white shadow-lg transition-colors hover:border-solar-cyan/50 hover:text-solar-cyan"
-          aria-label="Exit fullscreen"
-        >
-          <CloseIcon className="h-5 w-5" />
-          <span>Exit fullscreen</span>
-        </button>
+        <div className="fixed top-4 right-4 z-10 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={refreshFlow}
+            disabled={refreshing}
+            className="pill h-12 border-white/20 bg-[#0d1b2b]/95 px-5 text-sm text-white shadow-lg transition-colors hover:border-solar-gold/50 hover:text-solar-gold disabled:opacity-60"
+            aria-label="Refresh energy flow data"
+          >
+            <RefreshIcon
+              className={refreshing ? "h-5 w-5 animate-spin" : "h-5 w-5"}
+            />
+            <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setFullscreen(false)}
+            className="pill h-12 border-white/20 bg-[#0d1b2b]/95 px-5 text-sm text-white shadow-lg transition-colors hover:border-solar-cyan/50 hover:text-solar-cyan"
+            aria-label="Exit fullscreen"
+          >
+            <CloseIcon className="h-5 w-5" />
+            <span>Exit fullscreen</span>
+          </button>
+        </div>
       ) : (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>

@@ -631,6 +631,7 @@
     var panel = document.querySelector(".flow-panel");
     var button = $("flowFullscreenBtn");
     var exit = $("flowExitBtn");
+    var refresh = $("flowRefreshBtn");
     var header = document.querySelector(".flow-header");
     if (!panel || !button) return;
 
@@ -642,6 +643,11 @@
     button.textContent = "Fullscreen";
     button.setAttribute("aria-pressed", flowFullscreen ? "true" : "false");
     if (exit) exit.style.display = flowFullscreen ? "block" : "none";
+    if (refresh) {
+      refresh.style.display = flowFullscreen ? "block" : "none";
+      refresh.disabled = false;
+      refresh.textContent = "Refresh";
+    }
     button.setAttribute(
       "title",
       flowFullscreen ? "Exit fullscreen view" : "View energy flow fullscreen"
@@ -711,6 +717,23 @@
     if (exit) {
       exit.onclick = function () {
         setFlowFullscreen(false);
+      };
+    }
+    var refresh = $("flowRefreshBtn");
+    if (refresh) {
+      refresh.onclick = function () {
+        if (refresh.disabled) return;
+        refresh.disabled = true;
+        refresh.textContent = "Refreshing…";
+        request("POST", "/api/legacy/refresh", null, function (status, data) {
+          refresh.disabled = false;
+          refresh.textContent = "Refresh";
+          if (status !== 200 || !data || !data.ok) {
+            showBanner((data && data.error) || "Unable to refresh solar data.", true);
+            return;
+          }
+          poll();
+        });
       };
     }
     window.addEventListener("resize", function () {

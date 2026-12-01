@@ -1,4 +1,4 @@
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
 import {
   getDevices,
   getLatestState,
@@ -6,6 +6,8 @@ import {
   SolarApiError,
 } from "@/lib/solar-api";
 import type { DashboardData } from "@/lib/solar-types";
+
+export const DASHBOARD_DATA_TAG = "dashboard-telemetry";
 
 /**
  * Server-only. Kept separate from lib/dashboard.ts because that module also
@@ -16,6 +18,7 @@ export async function getDashboardData(
   accessToken: string,
 ): Promise<DashboardData> {
   "use cache";
+  cacheTag(DASHBOARD_DATA_TAG);
 
   // Match the dashboard's 30s auto-refresh: serve the cached snapshot
   // immediately, refresh it in the background, and drop it after a minute.
