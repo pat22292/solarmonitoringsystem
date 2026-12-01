@@ -1,9 +1,9 @@
+import { io } from "next/cache";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { connection } from "next/server";
 import { Suspense } from "react";
 import { AlertIcon, RefreshIcon, SunIcon } from "@/components/icons";
-import { getDashboardData } from "@/lib/dashboard";
+import { getDashboardData } from "@/lib/dashboard-data";
 import { isAuthError, SolarApiError } from "@/lib/solar-api";
 import { getSession, needsTokenRefresh } from "@/lib/session";
 import { DashboardView } from "./dashboard-view";
@@ -21,12 +21,12 @@ export default function DashboardPage({
 async function DashboardContent({
   searchParams,
 }: Pick<PageProps<"/dashboard">, "searchParams">) {
-  // Token-expiry checks use Date.now(), so defer this subtree to request time.
-  await connection();
   const { voice } = await searchParams;
   const session = await getSession();
   if (!session) redirect("/login");
 
+  // The token-expiry check uses Date.now(); keep it out of the prerender.
+  await io();
   if (needsTokenRefresh(session)) {
     const next =
       voice === "prompt" ? "/dashboard?voice=prompt" : "/dashboard";

@@ -1,8 +1,8 @@
+import { getDashboardData } from "@/lib/dashboard-data";
 import {
   fieldDisplay,
   fieldUnit,
   fieldValue,
-  getDashboardData,
   telemetryRows,
 } from "@/lib/dashboard";
 import { num, dateTime } from "@/lib/format";

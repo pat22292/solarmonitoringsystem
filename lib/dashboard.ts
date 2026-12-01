@@ -1,34 +1,4 @@
-import { connection } from "next/server";
-import {
-  getDevices,
-  getLatestState,
-  getStations,
-  SolarApiError,
-} from "@/lib/solar-api";
-import type { DashboardData, DeviceState, TelemetryField } from "@/lib/solar-types";
-
-export async function getDashboardData(accessToken: string): Promise<DashboardData> {
-  await connection();
-  const stations = await getStations(accessToken);
-  const station = stations[0];
-  if (!station) {
-    throw new SolarApiError("No solar station is linked to this account.");
-  }
-
-  const devices = await getDevices(accessToken, station.id);
-  const device = devices[0];
-  if (!device) {
-    throw new SolarApiError("No device was found for this station.");
-  }
-
-  const state = await getLatestState(accessToken, device.id);
-  return {
-    station,
-    device,
-    state,
-    fetchedAt: new Date().toISOString(),
-  };
-}
+import type { DeviceState, TelemetryField } from "@/lib/solar-types";
 
 const FIELD_ALIASES: Record<string, string[]> = {
   generationPower: ["generationPower", "pvInputPower", "acOutputActivePower"],
