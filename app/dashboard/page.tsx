@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { AlertIcon, RefreshIcon, SunIcon } from "@/components/icons";
 import { getDashboardData } from "@/lib/dashboard";
@@ -20,6 +21,8 @@ export default function DashboardPage({
 async function DashboardContent({
   searchParams,
 }: Pick<PageProps<"/dashboard">, "searchParams">) {
+  // Token-expiry checks use Date.now(), so defer this subtree to request time.
+  await connection();
   const { voice } = await searchParams;
   const session = await getSession();
   if (!session) redirect("/login");

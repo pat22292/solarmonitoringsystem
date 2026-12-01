@@ -126,8 +126,10 @@ export async function loadLegacyState(): Promise<LegacyStateResult> {
     const acUnit = fieldUnit(state, "acVoltage") || "V";
     const gridUnit = fieldUnit(state, "gridPower") || "kW";
     const gridPower = fieldValue(state, "gridPower");
+    // Siseli's GridPower field is positive when importing from the grid and
+    // negative when exporting to it.
     const gridDirection =
-      gridPower > 0.05 ? "Exporting" : gridPower < -0.05 ? "Importing" : "Idle";
+      gridPower > 0.05 ? "Importing" : gridPower < -0.05 ? "Exporting" : "Idle";
     const batteryPower = fieldValue(state, "batteryPower");
     const labels = {
       pvStatus: fieldDisplay(state, "pvStatus", "PV status unavailable"),

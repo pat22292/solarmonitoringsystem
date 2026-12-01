@@ -290,7 +290,13 @@ export function DashboardView({
             label="Grid power"
             value={num(Math.abs(gridPower))}
             unit={fieldUnit(state, "gridPower") || "kW"}
-            detail={Number(gridPower) > 0 ? "Exporting to grid" : "No grid exchange"}
+            detail={
+              Number(gridPower) > 0
+                ? "Importing from grid"
+                : Number(gridPower) < 0
+                  ? "Exporting to grid"
+                  : "No grid exchange"
+            }
           />
           <MetricCard
             tone="cyan"

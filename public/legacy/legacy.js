@@ -471,8 +471,9 @@
     var hasFlow = hasPv || hasGrid || hasBattery || hasHome;
 
     setGroup("flowPvGroup", hasPv);
-    setGroup("flowGridInGroup", grid < -0.05);
-    setGroup("flowGridOutGroup", grid > 0.05);
+    // Siseli GridPower: positive = importing from grid, negative = exporting.
+    setGroup("flowGridInGroup", grid > 0.05);
+    setGroup("flowGridOutGroup", grid < -0.05);
     setGroup("flowBatteryInGroup", battery < -0.05);
     setGroup("flowBatteryOutGroup", battery > 0.05);
     setGroup("flowHomeGroup", hasHome);

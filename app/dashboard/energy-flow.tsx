@@ -87,7 +87,7 @@ function buildConnectors(
   flags: {
     hasPv: boolean;
     hasGrid: boolean;
-    gridExporting: boolean;
+    gridImporting: boolean;
     hasBattery: boolean;
     batteryDischarging: boolean;
     hasLoad: boolean;
@@ -129,9 +129,9 @@ function buildConnectors(
     },
     {
       id: "grid",
-      path: flags.gridExporting
-        ? buildElbowPath(invTopRight, gridSide, layout.radius)
-        : buildElbowPath(gridSide, invTopRight, layout.radius),
+      path: flags.gridImporting
+        ? buildElbowPath(gridSide, invTopRight, layout.radius)
+        : buildElbowPath(invTopRight, gridSide, layout.radius),
       active: flags.hasGrid,
       dur: "2.3s",
     },
@@ -193,7 +193,9 @@ export function EnergyFlow({
   const hasGrid = Math.abs(gridPower) > 0.01;
 
   const batteryDischarging = batteryPower > 0;
-  const gridExporting = gridPower > 0;
+  // Siseli's GridPower field is positive when drawing from the grid and
+  // negative when feeding surplus power back to it.
+  const gridImporting = gridPower > 0;
 
   const pvStatus = fieldDisplay(state, "pvStatus", "PV status unavailable");
   const loadStatus = fieldDisplay(state, "loadStatus", "Load status unavailable");
@@ -208,9 +210,9 @@ export function EnergyFlow({
 
   const gridLabel = !hasGrid
     ? "Grid"
-    : gridExporting
-      ? "Grid · Exporting"
-      : "Grid · Importing";
+    : gridImporting
+      ? "Grid · Importing"
+      : "Grid · Exporting";
 
   const sharedProps = {
     generation,
@@ -220,7 +222,7 @@ export function EnergyFlow({
     gridPower,
     hasPv,
     hasGrid,
-    gridExporting,
+    gridImporting,
     hasBattery,
     batteryDischarging,
     hasLoad,
@@ -311,7 +313,7 @@ function FlowDiagram({
   gridPower,
   hasPv,
   hasGrid,
-  gridExporting,
+  gridImporting,
   hasBattery,
   batteryDischarging,
   hasLoad,
@@ -333,7 +335,7 @@ function FlowDiagram({
   gridPower: number;
   hasPv: boolean;
   hasGrid: boolean;
-  gridExporting: boolean;
+  gridImporting: boolean;
   hasBattery: boolean;
   batteryDischarging: boolean;
   hasLoad: boolean;
@@ -347,7 +349,7 @@ function FlowDiagram({
   const connectors = buildConnectors(layout, {
     hasPv,
     hasGrid,
-    gridExporting,
+    gridImporting,
     hasBattery,
     batteryDischarging,
     hasLoad,
