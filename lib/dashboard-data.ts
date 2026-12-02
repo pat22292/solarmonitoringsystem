@@ -5,7 +5,7 @@ import {
   getStations,
   SolarApiError,
 } from "@/lib/solar-api";
-import type { DashboardData } from "@/lib/solar-types";
+import type { DashboardData, DeviceState } from "@/lib/solar-types";
 
 export const DASHBOARD_DATA_TAG = "dashboard-telemetry";
 
@@ -36,7 +36,20 @@ export async function getDashboardData(
     throw new SolarApiError("No device was found for this station.");
   }
 
-  const state = await getLatestState(accessToken, device.id);
+  // The upstream API can return a null state (for example while a device is
+  // offline). Normalize it so rendering never crashes on a missing payload.
+  const latest = await getLatestState(accessToken, device.id);
+  const state: DeviceState =
+    latest && typeof latest === "object"
+      ? {
+          ...latest,
+          fields:
+            latest.fields && typeof latest.fields === "object"
+              ? latest.fields
+              : {},
+        }
+      : { fields: {} };
+
   return {
     station,
     device,

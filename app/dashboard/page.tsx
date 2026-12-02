@@ -7,6 +7,7 @@ import { getDashboardData } from "@/lib/dashboard-data";
 import { isAuthError, SolarApiError } from "@/lib/solar-api";
 import { getSession, needsTokenRefresh } from "@/lib/session";
 import { DashboardView } from "./dashboard-view";
+import { SessionRefresh } from "./session-refresh";
 
 export default function DashboardPage({
   searchParams,
@@ -30,7 +31,12 @@ async function DashboardContent({
   if (needsTokenRefresh(session)) {
     const next =
       voice === "prompt" ? "/dashboard?voice=prompt" : "/dashboard";
-    redirect(`/api/session/refresh?next=${encodeURIComponent(next)}`);
+
+    // Do not redirect during render. With PPR the response has already
+    // started streaming, so a render-time redirect is handled by the client
+    // router, which blanks the app while the token exchange runs. Showing a
+    // recovery UI and letting the browser navigate keeps something visible.
+    return <SessionRefresh next={next} />;
   }
 
   let data: Awaited<ReturnType<typeof getDashboardData>>;

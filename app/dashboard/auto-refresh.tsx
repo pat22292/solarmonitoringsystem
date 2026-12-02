@@ -1,46 +1,98 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { RefreshIcon } from "@/components/icons";
+import { syncDashboardSession } from "./actions";
 
 const INTERVAL_SECONDS = 30;
+// A refresh should normally settle well within this window. If it does not,
+// reload once instead of leaving the dashboard frozen forever.
+const STUCK_REFRESH_MS = 120_000;
 
 export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [seconds, setSeconds] = useState(INTERVAL_SECONDS);
+  const [failed, setFailed] = useState(false);
+  const refreshingRef = useRef(false);
+  const secondsRef = useRef(INTERVAL_SECONDS);
+
+  const resetCountdown = useCallback(() => {
+    secondsRef.current = INTERVAL_SECONDS;
+    setSeconds(INTERVAL_SECONDS);
+  }, []);
+
+  const refresh = useCallback(() => {
+    if (refreshingRef.current) return;
+
+    // Avoid router.refresh() while offline: a failed RSC fetch makes the
+    // router fall back to a full browser navigation, which shows a blank or
+    // offline page until the user reloads manually.
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setFailed(true);
+      resetCountdown();
+      return;
+    }
+
+    refreshingRef.current = true;
+    resetCountdown();
+
+    startTransition(async () => {
+      try {
+        // Renew the session cookie in a Server Action before re-fetching the
+        // page, so an expiring token never triggers the session-refresh
+        // fallback during router.refresh().
+        await syncDashboardSession();
+        router.refresh();
+        setFailed(false);
+      } catch {
+        setFailed(true);
+      } finally {
+        refreshingRef.current = false;
+      }
+    });
+  }, [resetCountdown, router]);
 
   useEffect(() => {
     if (pending) return;
     const timer = window.setInterval(() => {
-      setSeconds((value) => Math.max(1, value - 1));
+      const next = Math.max(0, secondsRef.current - 1);
+      secondsRef.current = next;
+      setSeconds(next);
+      if (next === 0) refresh();
     }, 1000);
     return () => window.clearInterval(timer);
+  }, [pending, refresh]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => {
+      window.location.reload();
+    }, STUCK_REFRESH_MS);
+    return () => window.clearTimeout(timer);
   }, [pending]);
 
   useEffect(() => {
-    if (pending) return;
-    const timer = window.setTimeout(() => {
-      startTransition(() => router.refresh());
-      setSeconds(INTERVAL_SECONDS);
-    }, seconds * 1000);
-    return () => window.clearTimeout(timer);
-  }, [seconds, pending, router]);
-
-  function refreshNow() {
-    setSeconds(INTERVAL_SECONDS);
-    startTransition(() => router.refresh());
-  }
+    function onOnline() {
+      refresh();
+    }
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [refresh]);
 
   return (
     <div className="flex items-center gap-2">
       <span className="hidden text-xs text-solar-muted sm:inline">
-        {pending ? "Updating…" : `Next sync in ${seconds}s`}
+        {pending
+          ? "Updating…"
+          : failed
+            ? "Sync failed · retrying…"
+            : `Next sync in ${seconds}s`}
       </span>
       <button
         type="button"
-        onClick={refreshNow}
+        onClick={refresh}
         disabled={pending}
         className="pill transition-colors hover:border-solar-gold/40 hover:text-solar-gold disabled:opacity-60"
         aria-label="Refresh dashboard data"
