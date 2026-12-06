@@ -8,6 +8,7 @@
 
   var SETTINGS_KEY = "solarLegacySettings";
   var ALERTS_KEY = "solarLegacyAlerts";
+  var CUSTOM_RULES_KEY = "solarLegacyCustomRules";
   var DEFAULT_SETTINGS = {
     voiceEnabled: false,
     speechEnabled: true,
@@ -20,7 +21,9 @@
     lastAnnounced: {},
     lastThreePmDate: ""
   });
-  var checkTimes = { two: 0, ten: 0, threePmPoll: 0 };
+  var customRules = loadArray(CUSTOM_RULES_KEY, []);
+  var editingRuleId = null;
+  var checkTimes = { two: 0, ten: 0, threePmPoll: 0, custom: 0 };
   var audioContext = null;
   var unlocked = false;
   var polling = false;
@@ -68,6 +71,21 @@
     return result;
   }
 
+  function loadArray(key, fallback) {
+    try {
+      if (window.localStorage) {
+        var raw = window.localStorage.getItem(key);
+        if (raw) {
+          var stored = JSON.parse(raw);
+          if (stored && stored.length !== undefined) return stored;
+        }
+      }
+    } catch (e) {
+      void e;
+    }
+    return fallback;
+  }
+
   function saveObject(key, value) {
     try {
       if (window.localStorage) window.localStorage.setItem(key, JSON.stringify(value));
@@ -82,6 +100,10 @@
 
   function saveAlerts() {
     saveObject(ALERTS_KEY, alerts);
+  }
+
+  function saveCustomRules() {
+    saveObject(CUSTOM_RULES_KEY, customRules);
   }
 
   function setText(id, value) {
@@ -265,67 +287,7 @@
     }
   }
 
-  /* ---------- Alert rules (mirrors lib/voice-alerts.ts) ---------- */
-
-  function isBatteryAlertQuiet(data) {
-    return (
-      data.metrics.generationPower <= 0 &&
-      (data.localHour < 7 || data.localHour >= 17)
-    );
-  }
-
-  function needsShutdownSoon(data) {
-    return (
-      data.metrics.batterySoc < 95 &&
-      data.metrics.batteryPower > 0 &&
-      data.metrics.generationPower < 1 &&
-      data.metrics.loadPower > 1.5
-    );
-  }
-
-  function evaluateTwoMinute(data) {
-    if (isBatteryAlertQuiet(data)) return null;
-
-    if (needsShutdownSoon(data)) {
-      return {
-        id: "prepareCloseLoads",
-        message: "Prepare to close heavy loads. The battery is discharging below ninety-five percent and solar harvest is below one kilowatt.",
-        urgent: false
-      };
-    }
-    if (
-      data.metrics.batterySoc < 100 &&
-      data.metrics.generationPower < 2 &&
-      data.metrics.loadPower >= 0.7
-    ) {
-      return {
-        id: "batteryNotEnoughForLoads",
-        message: "Battery is not yet enough for heavy loads. Solar harvest is below two kilowatts.",
-        urgent: false
-      };
-    }
-    if (
-      data.metrics.generationPower < 1 &&
-      data.localHour >= 7 &&
-      data.localHour < 17
-    ) {
-      return {
-        id: "harvestLow",
-        message: "We're not harvesting enough. Solar generation is below one kilowatt.",
-        urgent: false
-      };
-    }
-    return null;
-  }
-
-  function evaluateTenMinute(data) {
-    if (isBatteryAlertQuiet(data) || !needsShutdownSoon(data)) return null;
-    return {
-      id: "prepareCloseLoads",
-      message: "Prepare to close heavy loads. The battery is discharging below ninety-five percent and solar harvest is below one kilowatt.",
-      urgent: false
-    };
-  }
+  /* ---------- Alert helpers ---------- */
 
   function canAnnounce(id, cooldownMs) {
     var last = alerts.lastAnnounced[id] || 0;
@@ -341,43 +303,179 @@
     speak(alert.message);
   }
 
-  function maybeAnnounce(alert, cooldownMs) {
-    if (alert && canAnnounce(alert.id, cooldownMs)) announce(alert, false);
+  function loadCustomRulesFromDb() {
+    if (!window.indexedDB) { renderCustomRules(); return; }
+    try {
+      var req = window.indexedDB.open("helio-notifications", 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains("conditions")) db.createObjectStore("conditions", { keyPath: "id" });
+      };
+      req.onsuccess = function () {
+        try {
+          var db = req.result;
+          if (!db.objectStoreNames.contains("conditions")) { db.close(); renderCustomRules(); return; }
+          var tx = db.transaction("conditions", "readonly");
+          var store = tx.objectStore("conditions");
+          if (store.getAll) {
+            var ga = store.getAll();
+            ga.onsuccess = function () { customRules = ga.result || []; saveCustomRules(); db.close(); renderCustomRules(); };
+            ga.onerror = function () { db.close(); renderCustomRules(); };
+          } else {
+            var items = [];
+            var cr = store.openCursor();
+            cr.onsuccess = function (ev) { var c = ev.target.result; if (c) { items.push(c.value); c.continue(); } else { customRules = items; saveCustomRules(); db.close(); renderCustomRules(); } };
+            cr.onerror = function () { db.close(); renderCustomRules(); };
+          }
+        } catch (e) { renderCustomRules(); }
+      };
+      req.onerror = function () { renderCustomRules(); };
+    } catch (e) { renderCustomRules(); }
   }
 
+  function saveCustomRulesToDb() {
+    saveCustomRules();
+    if (!window.indexedDB) return;
+    try {
+      var req = window.indexedDB.open("helio-notifications", 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains("conditions")) db.createObjectStore("conditions", { keyPath: "id" });
+      };
+      req.onsuccess = function () {
+        try {
+          var db = req.result;
+          if (!db.objectStoreNames.contains("conditions")) { db.close(); return; }
+          var tx = db.transaction("conditions", "readwrite");
+          var store = tx.objectStore("conditions");
+          if (store.clear) store.clear();
+          for (var i = 0; i < customRules.length; i++) store.put(customRules[i]);
+          tx.oncomplete = function () { db.close(); };
+          tx.onerror = function () { try { db.close(); } catch (e2) { void e2; } };
+        } catch (e) { void e; }
+      };
+    } catch (e) { void e; }
+  }
+
+  function newRuleId() { return "rule_" + Date.now() + "_" + Math.floor(Math.random() * 100000); }
+  function defaultRule() {
+    return { id: newRuleId(), name: "", enabled: true,
+      pv: { enabled: true, operator: ">", value: 2.5 },
+      batterySoc: { enabled: true, operator: "<", value: 100 },
+      load: { enabled: false, operator: ">", value: 0 },
+      time: { enabled: false, operator: "=", value: "12:00" },
+      message: "Solar harvest is high but the battery is not full yet. Avoid heavy loads for now.",
+      cooldownMinutes: 10, createdAt: Date.now(), updatedAt: Date.now() };
+  }
+  function compareNumber(actual, operator, target) {
+    if (operator === "=") return Math.abs(actual - target) < 0.05;
+    if (operator === "<") return actual < target;
+    if (operator === ">") return actual > target;
+    return false;
+  }
+  function parseTimeMinutes(v) {
+    if (!v || v.indexOf(":") === -1) return null;
+    var parts = v.split(":");
+    var h = Number(parts[0]); var m = Number(parts[1]);
+    if (!isFinite(h) || !isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+  }
+  function compareTime(hour, minute, operator, target) {
+    var tm = parseTimeMinutes(target); if (tm === null) return false;
+    var am = Number(hour) * 60 + Number(minute);
+    if (operator === "=") return am === tm;
+    if (operator === "<") return am < tm;
+    if (operator === ">") return am > tm;
+    return false;
+  }
+  function matchesCustomRule(rule, data) {
+    if (!rule || !rule.enabled || !rule.message) return false;
+    var hasAny = false;
+    if (rule.pv && rule.pv.enabled) { hasAny = true; if (!compareNumber(data.metrics.generationPower, rule.pv.operator, Number(rule.pv.value))) return false; }
+    if (rule.batterySoc && rule.batterySoc.enabled) { hasAny = true; if (!compareNumber(data.metrics.batterySoc, rule.batterySoc.operator, Number(rule.batterySoc.value))) return false; }
+    if (rule.load && rule.load.enabled) { hasAny = true; if (!compareNumber(data.metrics.loadPower, rule.load.operator, Number(rule.load.value))) return false; }
+    if (rule.time && rule.time.enabled) { hasAny = true; if (!compareTime(data.localHour, data.localMinute, rule.time.operator, rule.time.value)) return false; }
+    return hasAny;
+  }
+  function ruleSummary(rule) {
+    var parts = [];
+    if (rule.pv && rule.pv.enabled) parts.push("PV " + rule.pv.operator + " " + rule.pv.value + " kW");
+    if (rule.batterySoc && rule.batterySoc.enabled) parts.push("Battery " + rule.batterySoc.operator + " " + rule.batterySoc.value + "%");
+    if (rule.load && rule.load.enabled) parts.push("Load " + rule.load.operator + " " + rule.load.value + " kW");
+    if (rule.time && rule.time.enabled) parts.push("Time " + rule.time.operator + " " + rule.time.value);
+    return parts.length ? parts.join(" · ") : "No active rules";
+  }
+  function renderCustomRules() {
+    var list = $("customRulesList"); if (!list) return;
+    clearChildren(list);
+    if (!customRules || !customRules.length) {
+      var empty = document.createElement("div"); empty.className = "muted"; empty.textContent = "No custom conditions yet."; list.appendChild(empty); return;
+    }
+    for (var i = 0; i < customRules.length; i++) {
+      (function (rule) {
+        var item = document.createElement("div"); item.className = "rule-item";
+        var top = document.createElement("div"); top.className = "rule-item-top";
+        var name = document.createElement("span"); name.className = "rule-item-name"; name.textContent = rule.name || "Untitled condition"; top.appendChild(name);
+        var badge = document.createElement("span"); badge.className = "rule-badge" + (rule.enabled ? "" : " off"); badge.textContent = rule.enabled ? "ON" : "OFF"; top.appendChild(badge);
+        item.appendChild(top);
+        var meta = document.createElement("div"); meta.className = "rule-item-meta"; meta.textContent = ruleSummary(rule) + " · cooldown " + (rule.cooldownMinutes || 10) + " min"; item.appendChild(meta);
+        var msg = document.createElement("div"); msg.className = "rule-item-msg"; msg.textContent = rule.message || ""; item.appendChild(msg);
+        var actions = document.createElement("div"); actions.className = "rule-item-actions";
+        var toggleBtn = document.createElement("button"); toggleBtn.type = "button"; toggleBtn.className = "secondary"; toggleBtn.textContent = rule.enabled ? "Disable" : "Enable";
+        toggleBtn.onclick = function () { rule.enabled = !rule.enabled; rule.updatedAt = Date.now(); saveCustomRulesToDb(); renderCustomRules(); }; actions.appendChild(toggleBtn);
+        var editBtn = document.createElement("button"); editBtn.type = "button"; editBtn.className = "secondary"; editBtn.textContent = "Edit";
+        editBtn.onclick = function () { openRuleEditor(rule); }; actions.appendChild(editBtn);
+        var delBtn = document.createElement("button"); delBtn.type = "button"; delBtn.className = "secondary"; delBtn.textContent = "Delete";
+        delBtn.onclick = function () { var next = []; for (var j = 0; j < customRules.length; j++) { if (customRules[j].id !== rule.id) next.push(customRules[j]); } customRules = next; saveCustomRulesToDb(); renderCustomRules(); if (editingRuleId === rule.id) closeRuleEditor(); }; actions.appendChild(delBtn);
+        item.appendChild(actions); list.appendChild(item);
+      }(customRules[i]));
+    }
+  }
+  function openRuleEditor(rule) {
+    var editor = $("ruleEditor"); if (!editor) return; editingRuleId = rule.id;
+    $("ruleName").value = rule.name || ""; $("ruleEnabled").checked = !!rule.enabled;
+    $("rulePvOn").checked = !!(rule.pv && rule.pv.enabled); $("rulePvOp").value = (rule.pv && rule.pv.operator) || ">"; $("rulePvVal").value = String(rule.pv && typeof rule.pv.value === "number" ? rule.pv.value : 2.5);
+    $("ruleSocOn").checked = !!(rule.batterySoc && rule.batterySoc.enabled); $("ruleSocOp").value = (rule.batterySoc && rule.batterySoc.operator) || "<"; $("ruleSocVal").value = String(rule.batterySoc && typeof rule.batterySoc.value === "number" ? rule.batterySoc.value : 100);
+    $("ruleLoadOn").checked = !!(rule.load && rule.load.enabled); $("ruleLoadOp").value = (rule.load && rule.load.operator) || ">"; $("ruleLoadVal").value = String(rule.load && typeof rule.load.value === "number" ? rule.load.value : 0);
+    $("ruleTimeOn").checked = !!(rule.time && rule.time.enabled); $("ruleTimeOp").value = (rule.time && rule.time.operator) || "="; $("ruleTimeVal").value = (rule.time && rule.time.value) || "12:00";
+    $("ruleMessage").value = rule.message || ""; $("ruleCooldown").value = String(rule.cooldownMinutes || 10);
+    editor.style.display = "block";
+  }
+  function closeRuleEditor() { var editor = $("ruleEditor"); if (editor) editor.style.display = "none"; editingRuleId = null; }
+  function readRuleEditor() {
+    var id = editingRuleId || newRuleId(); var existing = null;
+    for (var i = 0; i < customRules.length; i++) { if (customRules[i].id === id) { existing = customRules[i]; break; } }
+    return { id: id, name: $("ruleName").value || "", enabled: !!$("ruleEnabled").checked,
+      pv: { enabled: !!$("rulePvOn").checked, operator: $("rulePvOp").value, value: Number($("rulePvVal").value) },
+      batterySoc: { enabled: !!$("ruleSocOn").checked, operator: $("ruleSocOp").value, value: Number($("ruleSocVal").value) },
+      load: { enabled: !!$("ruleLoadOn").checked, operator: $("ruleLoadOp").value, value: Number($("ruleLoadVal").value) },
+      time: { enabled: !!$("ruleTimeOn").checked, operator: $("ruleTimeOp").value, value: $("ruleTimeVal").value || "12:00" },
+      message: $("ruleMessage").value || "", cooldownMinutes: Math.max(1, Number($("ruleCooldown").value) || 10),
+      createdAt: existing ? existing.createdAt : Date.now(), updatedAt: Date.now() };
+  }
+  function saveRuleFromEditor() {
+    var rule = readRuleEditor();
+    if (!rule.message) { showBanner("Please enter a voice message for the condition.", true); return; }
+    var next = []; var found = false;
+    for (var i = 0; i < customRules.length; i++) { if (customRules[i].id === rule.id) { next.push(rule); found = true; } else next.push(customRules[i]); }
+    if (!found) next.push(rule);
+    customRules = next; saveCustomRulesToDb(); renderCustomRules(); closeRuleEditor(); showBanner("Condition saved on this device.", false);
+  }
+  function runCustomRuleChecks(data) {
+    if (!customRules || !customRules.length) return;
+    for (var i = 0; i < customRules.length; i++) {
+      var rule = customRules[i];
+      if (!matchesCustomRule(rule, data)) continue;
+      var id = "custom:" + rule.id;
+      var cooldown = Math.max(1, Number(rule.cooldownMinutes) || 10) * 60000;
+      if (canAnnounce(id, cooldown)) { announce({ id: id, message: rule.message, urgent: false }, false); return; }
+    }
+  }
   function runChecks(data) {
     var now = Date.now();
-
-    if (now - checkTimes.two >= 120000) {
-      checkTimes.two = now;
-      maybeAnnounce(evaluateTwoMinute(data), 118000);
-    }
-
-    if (now - checkTimes.ten >= 600000) {
-      checkTimes.ten = now;
-      maybeAnnounce(evaluateTenMinute(data), 595000);
-    }
-
-    if (now - checkTimes.threePmPoll >= 30000) {
-      checkTimes.threePmPoll = now;
-      if (
-        data.localHour === 15 &&
-        data.localMinute <= 1 &&
-        alerts.lastThreePmDate !== data.localDate
-      ) {
-        alerts.lastThreePmDate = data.localDate;
-        saveAlerts();
-        if (data.metrics.generationPower < 1) {
-          maybeAnnounce(
-            {
-              id: "closeLoadsNow",
-              message: "Close the heavy loads immediately. Solar harvest is below one kilowatt.",
-              urgent: true
-            },
-            600000
-          );
-        }
-      }
+    if (now - checkTimes.custom >= 30000) {
+      checkTimes.custom = now;
+      runCustomRuleChecks(data);
     }
   }
 
@@ -570,6 +668,13 @@
       updateVoiceStatus();
     };
 
+    var addRuleBtn = $("addRuleBtn");
+    if (addRuleBtn) addRuleBtn.onclick = function () { openRuleEditor(defaultRule()); };
+    var ruleSaveBtn = $("ruleSaveBtn");
+    if (ruleSaveBtn) ruleSaveBtn.onclick = function () { saveRuleFromEditor(); };
+    var ruleCancelBtn = $("ruleCancelBtn");
+    if (ruleCancelBtn) ruleCancelBtn.onclick = function () { closeRuleEditor(); };
+
     $("speechEnabled").onchange = function () {
       settings.speechEnabled = this.checked;
       saveSettings();
@@ -753,6 +858,7 @@
     applySettings();
     bindSettings();
     bindFullscreen();
+    loadCustomRulesFromDb();
     poll();
     schedulePolling();
   }

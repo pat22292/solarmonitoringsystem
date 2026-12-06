@@ -1,0 +1,426 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { CloseIcon } from "@/components/icons";
+import {
+  conditionStorageLabel,
+  defaultCondition,
+  deleteCondition,
+  formatConditionSummary,
+  loadConditions,
+  saveCondition,
+  type NotificationCondition,
+  type CompareOperator,
+} from "@/lib/notification-conditions";
+
+const OP_OPTIONS: CompareOperator[] = ["=", "<", ">"];
+
+function operatorLabel(op: CompareOperator): string {
+  if (op === "=") return "is (=)";
+  if (op === "<") return "less than (<)";
+  return "greater than (>)";
+}
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  onChanged: (conditions: NotificationCondition[]) => void;
+};
+
+export function NotificationConditionsPanel({ open, onClose, onChanged }: Props) {
+  const [conditions, setConditions] = useState<NotificationCondition[]>([]);
+  const [editing, setEditing] = useState<NotificationCondition | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoading(true);
+    void loadConditions().then((items) => {
+      if (cancelled) return;
+      setConditions(items);
+      setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        if (editing) setEditing(null);
+        else onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, editing, onClose]);
+
+  async function refresh(next?: NotificationCondition[]) {
+    const items = next ?? (await loadConditions());
+    setConditions(items);
+    onChanged(items);
+  }
+
+  async function handleSave() {
+    if (!editing) return;
+    const trimmed: NotificationCondition = {
+      ...editing,
+      name: editing.name.trim(),
+      message: editing.message.trim(),
+      updatedAt: Date.now(),
+    };
+    if (!trimmed.message) return;
+    await saveCondition(trimmed);
+    const items = await loadConditions();
+    setEditing(null);
+    await refresh(items);
+  }
+
+  async function handleDelete(id: string) {
+    await deleteCondition(id);
+    const items = await loadConditions();
+    if (editing?.id === id) setEditing(null);
+    await refresh(items);
+  }
+
+  async function handleToggleEnabled(condition: NotificationCondition) {
+    const updated = { ...condition, enabled: !condition.enabled, updatedAt: Date.now() };
+    await saveCondition(updated);
+    const items = await loadConditions();
+    await refresh(items);
+  }
+
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] overflow-y-auto bg-[#030912]/75 p-4 backdrop-blur-md">
+      <div
+        className="flex min-h-full items-center justify-center py-6"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Custom voice notification conditions"
+          className="panel rise-in relative my-auto flex w-full max-w-3xl flex-col overflow-hidden"
+          style={{ maxHeight: "min(88vh, 860px)" }}
+        >
+        <div className="flex items-start justify-between gap-4 border-b border-white/[0.07] p-5 sm:p-6">
+          <div>
+            <p className="text-xs font-semibold tracking-[0.16em] text-solar-gold uppercase">
+              Voice notifications
+            </p>
+            <h2 className="mt-1 text-xl font-bold text-white sm:text-2xl">
+              Custom conditions
+            </h2>
+            <p className="mt-1 text-sm text-solar-muted">
+              Create rules using device time, PV harvest, battery, and load. When all enabled
+              rules match, the voice alert speaks your message. {conditionStorageLabel()}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close conditions"
+            className="rounded-full p-2 text-solar-muted transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <CloseIcon className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-solar-muted">
+              {conditions.length === 0
+                ? "No custom conditions yet."
+                : `${conditions.length} condition${conditions.length === 1 ? "" : "s"} on this device`}
+            </p>
+            <button
+              type="button"
+              onClick={() => setEditing(defaultCondition())}
+              className="primary-button h-10 px-4 text-sm"
+            >
+              + Add condition
+            </button>
+          </div>
+
+          {loading ? (
+            <p className="mt-5 text-sm text-solar-muted">Loading conditions…</p>
+          ) : null}
+
+          <div className="mt-4 space-y-3">
+            {conditions.map((condition) => (
+              <div
+                key={condition.id}
+                className="panel-soft flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-white">
+                      {condition.name || "Untitled condition"}
+                    </p>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        condition.enabled
+                          ? "bg-solar-mint/10 text-solar-mint"
+                          : "bg-white/5 text-solar-muted"
+                      }`}
+                    >
+                      {condition.enabled ? "Enabled" : "Disabled"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-solar-gold/90">
+                    {formatConditionSummary(condition)}
+                  </p>
+                  <p className="mt-2 text-sm text-solar-muted">{condition.message}</p>
+                  <p className="mt-1 text-[11px] text-solar-muted/70">
+                    Cooldown: {condition.cooldownMinutes} min
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleEnabled(condition)}
+                    className="pill h-9 px-3 text-xs"
+                  >
+                    {condition.enabled ? "Disable" : "Enable"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditing({ ...condition })}
+                    className="pill h-9 px-3 text-xs hover:border-solar-cyan/40 hover:text-solar-cyan"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(condition.id)}
+                    className="pill h-9 px-3 text-xs hover:border-red-400/40 hover:text-red-300"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {editing ? (
+            <div className="mt-6 rounded-2xl border border-solar-gold/20 bg-white/[0.03] p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-base font-bold text-white">
+                  {conditions.some((c) => c.id === editing.id) ? "Edit condition" : "New condition"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className="text-sm text-solar-muted hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <div className="mt-4 grid gap-4">
+                <label className="grid gap-1.5 text-sm">
+                  <span className="text-solar-muted">Name (optional)</span>
+                  <input
+                    value={editing.name}
+                    onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                    placeholder="e.g. High PV but battery not full"
+                    className="h-11 rounded-xl border border-white/10 bg-[#081423] px-3 text-white outline-none focus:border-solar-gold/50"
+                  />
+                </label>
+
+                <RuleRow
+                  label="PV harvest (kW)"
+                  enabled={editing.pv.enabled}
+                  operator={editing.pv.operator}
+                  value={String(editing.pv.value)}
+                  onEnabled={(v) => setEditing({ ...editing, pv: { ...editing.pv, enabled: v } })}
+                  onOperator={(v) => setEditing({ ...editing, pv: { ...editing.pv, operator: v } })}
+                  onValue={(v) =>
+                    setEditing({
+                      ...editing,
+                      pv: { ...editing.pv, value: v === "" ? 0 : Number(v) },
+                    })
+                  }
+                  inputType="number"
+                  step="0.1"
+                />
+                <RuleRow
+                  label="Battery SOC (%)"
+                  enabled={editing.batterySoc.enabled}
+                  operator={editing.batterySoc.operator}
+                  value={String(editing.batterySoc.value)}
+                  onEnabled={(v) =>
+                    setEditing({ ...editing, batterySoc: { ...editing.batterySoc, enabled: v } })
+                  }
+                  onOperator={(v) =>
+                    setEditing({ ...editing, batterySoc: { ...editing.batterySoc, operator: v } })
+                  }
+                  onValue={(v) =>
+                    setEditing({
+                      ...editing,
+                      batterySoc: { ...editing.batterySoc, value: v === "" ? 0 : Number(v) },
+                    })
+                  }
+                  inputType="number"
+                  step="1"
+                />
+                <RuleRow
+                  label="Load being consumed (kW)"
+                  enabled={editing.load.enabled}
+                  operator={editing.load.operator}
+                  value={String(editing.load.value)}
+                  onEnabled={(v) => setEditing({ ...editing, load: { ...editing.load, enabled: v } })}
+                  onOperator={(v) => setEditing({ ...editing, load: { ...editing.load, operator: v } })}
+                  onValue={(v) =>
+                    setEditing({
+                      ...editing,
+                      load: { ...editing.load, value: v === "" ? 0 : Number(v) },
+                    })
+                  }
+                  inputType="number"
+                  step="0.1"
+                />
+                <RuleRow
+                  label="Device time (24h)"
+                  enabled={editing.time.enabled}
+                  operator={editing.time.operator}
+                  value={editing.time.value}
+                  onEnabled={(v) => setEditing({ ...editing, time: { ...editing.time, enabled: v } })}
+                  onOperator={(v) => setEditing({ ...editing, time: { ...editing.time, operator: v } })}
+                  onValue={(v) => setEditing({ ...editing, time: { ...editing.time, value: v } })}
+                  inputType="time"
+                />
+
+                <label className="grid gap-1.5 text-sm">
+                  <span className="text-solar-muted">Voice message</span>
+                  <textarea
+                    value={editing.message}
+                    onChange={(e) => setEditing({ ...editing, message: e.target.value })}
+                    rows={3}
+                    placeholder="Message to speak when all enabled rules match..."
+                    className="rounded-xl border border-white/10 bg-[#081423] px-3 py-2 text-white outline-none focus:border-solar-gold/50"
+                  />
+                </label>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-sm">
+                    <span className="text-solar-muted">Cooldown (minutes)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={String(editing.cooldownMinutes)}
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          cooldownMinutes: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
+                      className="h-11 rounded-xl border border-white/10 bg-[#081423] px-3 text-white outline-none focus:border-solar-gold/50"
+                    />
+                  </label>
+                  <label className="flex items-center gap-3 self-end rounded-xl border border-white/10 bg-[#081423] px-3 py-3 text-sm text-white">
+                    <input
+                      type="checkbox"
+                      checked={editing.enabled}
+                      onChange={(e) => setEditing({ ...editing, enabled: e.target.checked })}
+                      className="h-4 w-4"
+                    />
+                    Condition enabled
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(null)}
+                    className="pill h-10 px-4 text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSave()}
+                    disabled={!editing.message.trim()}
+                    className="primary-button h-10 px-5 text-sm disabled:opacity-50"
+                  >
+                    Save condition
+                  </button>
+                </div>
+                <p className="text-[11px] text-solar-muted/70">
+                  Tip: for your example, set PV &gt; 2.5, Battery &lt; 100, Time = 12:00, and a
+                  message like &quot;Don&apos;t open heavy loads yet because the battery is not
+                  full yet.&quot;
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function RuleRow(props: {
+  label: string;
+  enabled: boolean;
+  operator: CompareOperator;
+  value: string;
+  onEnabled: (v: boolean) => void;
+  onOperator: (v: CompareOperator) => void;
+  onValue: (v: string) => void;
+  inputType: "number" | "time";
+  step?: string;
+}) {
+  return (
+    <div className="grid gap-2 rounded-xl border border-white/[0.07] bg-black/10 p-3 sm:grid-cols-[auto_minmax(0,1fr)_140px_minmax(0,140px)] sm:items-center">
+      <label className="flex items-center gap-2 text-sm text-white">
+        <input
+          type="checkbox"
+          checked={props.enabled}
+          onChange={(e) => props.onEnabled(e.target.checked)}
+          className="h-4 w-4"
+        />
+        <span className="sm:hidden">Use</span>
+      </label>
+      <span className={`text-sm ${props.enabled ? "text-white" : "text-solar-muted"}`}>
+        {props.label}
+      </span>
+      <select
+        value={props.operator}
+        onChange={(e) => props.onOperator(e.target.value as CompareOperator)}
+        disabled={!props.enabled}
+        className="h-10 rounded-lg border border-white/10 bg-[#081423] px-2 text-sm text-white outline-none disabled:opacity-50"
+      >
+        {OP_OPTIONS.map((op) => (
+          <option key={op} value={op}>
+            {operatorLabel(op)}
+          </option>
+        ))}
+      </select>
+      <input
+        type={props.inputType}
+        step={props.step}
+        value={props.value}
+        onChange={(e) => props.onValue(e.target.value)}
+        disabled={!props.enabled}
+        className="h-10 rounded-lg border border-white/10 bg-[#081423] px-3 text-sm text-white outline-none disabled:opacity-50"
+      />
+    </div>
+  );
+}

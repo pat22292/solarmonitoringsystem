@@ -7,61 +7,21 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { AlertIcon, CloseIcon } from "@/components/icons";
 import {
-  evaluatePeriodicAlerts,
-  evaluateThreePmAlert,
-  type SolarTelemetry,
-  type VoiceAlert,
-  type VoiceAlertId,
-} from "@/lib/voice-alerts";
+  loadConditions,
+  matchesCondition,
+  type NotificationCondition,
+} from "@/lib/notification-conditions";
+import { NotificationConditionsPanel } from "./notification-conditions";
 
-const TWO_MINUTE_MS = 2 * 60 * 1000;
-const TEN_MINUTE_MS = 10 * 60 * 1000;
-const THREE_PM_POLL_MS = 30 * 1000;
 const CHIME_LEAD_MS = 450;
+const CUSTOM_CHECK_MS = 30 * 1000;
+const VOICE_ENABLED_KEY = "helio-voice-enabled";
 
 type ChimeKind = "lead" | "warning";
 
-type ZonedTime = {
-  year: string;
-  month: string;
-  day: string;
-  hour: number;
-  minute: number;
-};
-
-function zonedTime(date: Date, timeZone: string): ZonedTime {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(date);
-    const part = (type: string) =>
-      parts.find((item) => item.type === type)?.value ?? "";
-    return {
-      year: part("year"),
-      month: part("month"),
-      day: part("day"),
-      hour: Number(part("hour")),
-      minute: Number(part("minute")),
-    };
-  } catch {
-    // An invalid configured zone should not silence the 3 PM check.
-    return {
-      year: String(date.getFullYear()),
-      month: String(date.getMonth() + 1).padStart(2, "0"),
-      day: String(date.getDate()).padStart(2, "0"),
-      hour: date.getHours(),
-      minute: date.getMinutes(),
-    };
-  }
-}
 
 function subscribeToBrowserCapability() {
   return () => {};
@@ -185,7 +145,11 @@ function closeAudioContext(context: AudioContext | null) {
   void context.close().catch(() => undefined);
 }
 
-type VoiceAlertsProps = SolarTelemetry & {
+type VoiceAlertsProps = {
+  batterySoc: number;
+  batteryPower: number;
+  generationPower: number;
+  loadPower: number;
   timeZone: string;
   promptAfterLogin?: boolean;
 };
@@ -206,18 +170,64 @@ export function VoiceAlerts({
   const [enabled, setEnabled] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptDismissed, setPromptDismissed] = useState(false);
+  const [conditionsOpen, setConditionsOpen] = useState(false);
+  const [customConditions, setCustomConditions] = useState<NotificationCondition[]>([]);
 
-  const telemetryRef = useRef<SolarTelemetry>({
+  const telemetryRef = useRef({
     batterySoc,
     batteryPower,
     generationPower,
     loadPower,
   });
   const audioContextRef = useRef<AudioContext | null>(null);
-  const lastAnnouncedRef = useRef<Partial<Record<VoiceAlertId, number>>>({});
-  const lastThreePmDateRef = useRef<string | null>(null);
+  const lastCustomAnnouncedRef = useRef<Record<string, number>>({});
   const chimeTimerRef = useRef<number | null>(null);
   const promptEnableRef = useRef<HTMLButtonElement>(null);
+  const customConditionsRef = useRef<NotificationCondition[]>([]);
+
+  useEffect(() => {
+    customConditionsRef.current = customConditions;
+  }, [customConditions]);
+
+  // Restore the user's voice preference on this device. Audio may remain
+  // blocked until the next user gesture; we unlock on first interaction.
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(VOICE_ENABLED_KEY) === "1") {
+        setEnabled(true);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!enabled || audioContextRef.current) return;
+    function unlock() {
+      if (audioContextRef.current) return;
+      const audioWindow = window as Window & { webkitAudioContext?: typeof AudioContext };
+      const Ctx = window.AudioContext ?? audioWindow.webkitAudioContext;
+      if (!Ctx) return;
+      try {
+        const ctx = new Ctx();
+        audioContextRef.current = ctx;
+        void ctx.resume().catch(() => undefined);
+      } catch {
+        // ignore
+      }
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+      window.removeEventListener("touchstart", unlock, true);
+    }
+    window.addEventListener("pointerdown", unlock, true);
+    window.addEventListener("keydown", unlock, true);
+    window.addEventListener("touchstart", unlock, true);
+    return () => {
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+      window.removeEventListener("touchstart", unlock, true);
+    };
+  }, [enabled]);
 
   useEffect(() => {
     telemetryRef.current = {
@@ -227,6 +237,19 @@ export function VoiceAlerts({
       loadPower,
     };
   }, [batterySoc, batteryPower, generationPower, loadPower]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadConditions().then((items) => {
+      if (!cancelled) {
+        setCustomConditions(items);
+        customConditionsRef.current = items;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const dismissPrompt = useCallback(() => {
     setPromptOpen(false);
@@ -273,9 +296,9 @@ export function VoiceAlerts({
     };
   }, []);
 
-  const announce = useCallback((alert: VoiceAlert) => {
-    playChime(audioContextRef.current, "lead", alert.urgent);
-    lastAnnouncedRef.current[alert.id] = Date.now();
+  const announceCustom = useCallback((condition: NotificationCondition) => {
+    playChime(audioContextRef.current, "lead", false);
+    lastCustomAnnouncedRef.current[condition.id] = Date.now();
 
     if (chimeTimerRef.current !== null) {
       window.clearTimeout(chimeTimerRef.current);
@@ -283,68 +306,41 @@ export function VoiceAlerts({
 
     chimeTimerRef.current = window.setTimeout(() => {
       chimeTimerRef.current = null;
-      speak(
-        alert.message,
-        alert.urgent,
-        alert.urgent
-          ? () => playChime(audioContextRef.current, "warning", true)
-          : undefined,
-      );
+      speak(condition.message, false);
     }, CHIME_LEAD_MS);
   }, []);
 
   useEffect(() => {
     if (!enabled) return;
 
-    const canAnnounce = (id: VoiceAlertId, cooldownMs: number) => {
-      const last = lastAnnouncedRef.current[id] ?? 0;
-      return Date.now() - last >= cooldownMs;
+    const runCustomChecks = () => {
+      const now = new Date();
+      const telemetry = {
+        generationPower: telemetryRef.current.generationPower,
+        batterySoc: telemetryRef.current.batterySoc,
+        loadPower: telemetryRef.current.loadPower,
+        localHour: now.getHours(),
+        localMinute: now.getMinutes(),
+      };
+
+      for (const condition of customConditionsRef.current) {
+        if (!matchesCondition(condition, telemetry)) continue;
+        const cooldownMs = Math.max(1, condition.cooldownMinutes) * 60 * 1000;
+        const last = lastCustomAnnouncedRef.current[condition.id] ?? 0;
+        if (Date.now() - last < cooldownMs) continue;
+        announceCustom(condition);
+        // Announce at most one custom condition per check to avoid overlap.
+        break;
+      }
     };
 
-    const runPeriodicCheck = (cadence: "2m" | "10m") => {
-      const local = zonedTime(new Date(), timeZone);
-      const alert = evaluatePeriodicAlerts(
-        telemetryRef.current,
-        cadence,
-        local.hour,
-      );
-      if (!alert) return;
-      const cooldown =
-        cadence === "2m" ? TWO_MINUTE_MS - 2_000 : TEN_MINUTE_MS - 5_000;
-      if (canAnnounce(alert.id, cooldown)) announce(alert);
-    };
-
-    const runThreePmCheck = () => {
-      const local = zonedTime(new Date(), timeZone);
-      if (local.hour !== 15 || local.minute > 1) return;
-
-      const dateKey = `${local.year}-${local.month}-${local.day}`;
-      if (lastThreePmDateRef.current === dateKey) return;
-      lastThreePmDateRef.current = dateKey;
-
-      const alert = evaluateThreePmAlert(telemetryRef.current);
-      if (alert) announce(alert);
-    };
-
-    const twoMinuteTimer = window.setInterval(
-      () => runPeriodicCheck("2m"),
-      TWO_MINUTE_MS,
-    );
-    const tenMinuteTimer = window.setInterval(
-      () => runPeriodicCheck("10m"),
-      TEN_MINUTE_MS,
-    );
-    const threePmTimer = window.setInterval(runThreePmCheck, THREE_PM_POLL_MS);
-
-    // Also catch a 3 PM window that was already open when alerts were enabled.
-    runThreePmCheck();
+    const customTimer = window.setInterval(runCustomChecks, CUSTOM_CHECK_MS);
+    runCustomChecks();
 
     return () => {
-      window.clearInterval(twoMinuteTimer);
-      window.clearInterval(tenMinuteTimer);
-      window.clearInterval(threePmTimer);
+      window.clearInterval(customTimer);
     };
-  }, [enabled, timeZone, announce]);
+  }, [enabled, announceCustom]);
 
   async function enable() {
     const audioWindow = window as Window & {
@@ -366,6 +362,11 @@ export function VoiceAlerts({
     // Prime the voice list so the first real warning uses a female voice.
     window.speechSynthesis.getVoices();
     setEnabled(true);
+    try {
+      window.localStorage.setItem(VOICE_ENABLED_KEY, "1");
+    } catch {
+      // ignore
+    }
     playChime(audioContextRef.current, "lead", false);
 
     if (chimeTimerRef.current !== null) {
@@ -379,6 +380,11 @@ export function VoiceAlerts({
 
   function disable() {
     setEnabled(false);
+    try {
+      window.localStorage.setItem(VOICE_ENABLED_KEY, "0");
+    } catch {
+      // ignore
+    }
     if (chimeTimerRef.current !== null) {
       window.clearTimeout(chimeTimerRef.current);
       chimeTimerRef.current = null;
@@ -412,21 +418,46 @@ export function VoiceAlerts({
           {enabled ? "Voice on" : "Enable voice"}
         </span>
       </button>
+      <button
+        type="button"
+        onClick={() => setConditionsOpen(true)}
+        title="Create custom voice notification conditions"
+        className="pill transition-colors hover:border-solar-cyan/40 hover:text-solar-cyan"
+      >
+        <span className="hidden sm:inline">Conditions</span>
+        <span className="sm:hidden">Rules</span>
+        {customConditions.length > 0 ? (
+          <span className="ml-1 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] text-solar-muted">
+            {customConditions.length}
+          </span>
+        ) : null}
+      </button>
 
-      {promptOpen ? (
-        <div
-          className="fixed inset-0 z-[300] flex items-center justify-center bg-[#030912]/80 p-5 backdrop-blur-sm"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) dismissPrompt();
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="voice-prompt-title"
-            aria-describedby="voice-prompt-description"
-            className="panel rise-in relative w-full max-w-xl p-7 text-center sm:p-9"
-          >
+      <NotificationConditionsPanel
+        open={conditionsOpen}
+        onClose={() => setConditionsOpen(false)}
+        onChanged={(items) => {
+          setCustomConditions(items);
+          customConditionsRef.current = items;
+        }}
+      />
+
+      {promptOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div className="fixed inset-0 z-[1000] overflow-y-auto bg-[#030912]/75 p-5 backdrop-blur-md">
+              <div
+                className="flex min-h-full items-center justify-center py-6"
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget) dismissPrompt();
+                }}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="voice-prompt-title"
+                  aria-describedby="voice-prompt-description"
+                  className="panel rise-in relative my-auto w-full max-w-xl p-7 text-center sm:p-9"
+                >
             <button
               type="button"
               onClick={dismissPrompt}
@@ -477,9 +508,12 @@ export function VoiceAlerts({
             <p className="mt-5 text-sm text-solar-muted/70">
               You can change this anytime with the Voice button in the top bar.
             </p>
-          </div>
-        </div>
-      ) : null}
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }

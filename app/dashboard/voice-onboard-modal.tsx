@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { CloseIcon, SpeakerIcon } from "@/components/icons";
 
 const STORAGE_KEY = "solar_voice_onboarded";
@@ -93,26 +94,22 @@ export function VoiceOnboardModal() {
     await activateVoice();
   }
 
-  if (phase !== "visible") return null;
+  if (phase !== "visible" || typeof document === "undefined") return null;
 
-  return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 z-[300] bg-black/60 backdrop-blur-sm"
-        aria-hidden="true"
-        onClick={dismiss}
-      />
-
-      {/* Modal panel */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="voice-modal-title"
-        aria-describedby="voice-modal-desc"
-        className="fixed inset-0 z-[301] flex items-center justify-center p-4"
-      >
-        <div className="panel rise-in relative w-full max-w-sm rounded-3xl p-8 text-center shadow-[0_32px_80px_-12px_rgba(0,0,0,0.9)]">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[1000] overflow-y-auto bg-[#030912]/75 p-4 backdrop-blur-md"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) dismiss();
+      }}
+    >
+      <div className="flex min-h-full items-center justify-center py-6">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="voice-modal-title"
+          aria-describedby="voice-modal-desc"
+          className="panel rise-in relative my-auto w-full max-w-sm rounded-3xl p-8 text-center shadow-[0_32px_80px_-12px_rgba(0,0,0,0.9)]">
           {/* Close ✕ */}
           <button
             type="button"
@@ -186,6 +183,7 @@ export function VoiceOnboardModal() {
           </p>
         </div>
       </div>
-    </>
+    </div>,
+    document.body,
   );
 }

@@ -1,0 +1,254 @@
+export type CompareOperator = "=" | "<" | ">";
+
+export type ConditionField = {
+  enabled: boolean;
+  operator: CompareOperator;
+  value: number;
+};
+
+export type TimeConditionField = {
+  enabled: boolean;
+  operator: CompareOperator;
+  /** "HH:MM" 24h local device time */
+  value: string;
+};
+
+export type NotificationCondition = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  pv: ConditionField;
+  batterySoc: ConditionField;
+  load: ConditionField;
+  time: TimeConditionField;
+  message: string;
+  /** Minimum minutes between repeated announcements of the same condition. */
+  cooldownMinutes: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type ConditionTelemetry = {
+  generationPower: number;
+  batterySoc: number;
+  loadPower: number;
+  /** Local device hour 0-23 */
+  localHour: number;
+  /** Local device minute 0-59 */
+  localMinute: number;
+};
+
+const DB_NAME = "helio-notifications";
+const DB_VERSION = 1;
+const STORE = "conditions";
+const LS_KEY = "helio-notification-conditions";
+
+function hasIndexedDb(): boolean {
+  return typeof window !== "undefined" && typeof window.indexedDB !== "undefined";
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE)) {
+        db.createObjectStore(STORE, { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB open failed"));
+  });
+}
+
+function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed"));
+  });
+}
+
+function readLocalFallback(): NotificationCondition[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(LS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as NotificationCondition[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalFallback(conditions: NotificationCondition[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LS_KEY, JSON.stringify(conditions));
+  } catch {
+    // ignore
+  }
+}
+
+export async function loadConditions(): Promise<NotificationCondition[]> {
+  if (!hasIndexedDb()) return readLocalFallback();
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE, "readonly");
+    const store = tx.objectStore(STORE);
+    const items = await requestToPromise(store.getAll() as IDBRequest<NotificationCondition[]>);
+    db.close();
+    const list = Array.isArray(items) ? items : [];
+    // Keep localStorage mirror for environments where IDB is flaky.
+    writeLocalFallback(list);
+    return list.sort((a, b) => a.createdAt - b.createdAt);
+  } catch {
+    return readLocalFallback();
+  }
+}
+
+export async function saveAllConditions(conditions: NotificationCondition[]): Promise<void> {
+  writeLocalFallback(conditions);
+  if (!hasIndexedDb()) return;
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    store.clear();
+    for (const condition of conditions) {
+      store.put(condition);
+    }
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB write failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB write aborted"));
+    });
+    db.close();
+  } catch {
+    // localStorage fallback already written
+  }
+}
+
+export async function saveCondition(condition: NotificationCondition): Promise<void> {
+  const all = await loadConditions();
+  const idx = all.findIndex((c) => c.id === condition.id);
+  const next = idx >= 0 ? all.map((c) => (c.id === condition.id ? condition : c)) : [...all, condition];
+  await saveAllConditions(next);
+}
+
+export async function deleteCondition(id: string): Promise<void> {
+  const all = await loadConditions();
+  await saveAllConditions(all.filter((c) => c.id !== id));
+}
+
+export function createConditionId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "cond_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
+
+export function defaultCondition(): NotificationCondition {
+  const now = Date.now();
+  return {
+    id: createConditionId(),
+    name: "",
+    enabled: true,
+    pv: { enabled: true, operator: ">", value: 2.5 },
+    batterySoc: { enabled: true, operator: "<", value: 100 },
+    load: { enabled: false, operator: ">", value: 0 },
+    time: { enabled: false, operator: "=", value: "12:00" },
+    message:
+      "Solar harvest is high but the battery is not full yet. Avoid heavy loads for now.",
+    cooldownMinutes: 10,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function compareNumber(actual: number, operator: CompareOperator, target: number): boolean {
+  switch (operator) {
+    case "=":
+      return Math.abs(actual - target) < 0.05;
+    case "<":
+      return actual < target;
+    case ">":
+      return actual > target;
+    default:
+      return false;
+  }
+}
+
+function parseTimeToMinutes(value: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!m) return null;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+function compareTime(
+  localHour: number,
+  localMinute: number,
+  operator: CompareOperator,
+  target: string,
+): boolean {
+  const targetMinutes = parseTimeToMinutes(target);
+  if (targetMinutes === null) return false;
+  const actualMinutes = localHour * 60 + localMinute;
+  switch (operator) {
+    case "=":
+      return actualMinutes === targetMinutes;
+    case "<":
+      return actualMinutes < targetMinutes;
+    case ">":
+      return actualMinutes > targetMinutes;
+    default:
+      return false;
+  }
+}
+
+export function matchesCondition(
+  condition: NotificationCondition,
+  telemetry: ConditionTelemetry,
+): boolean {
+  if (!condition.enabled) return false;
+  if (condition.pv.enabled && !compareNumber(telemetry.generationPower, condition.pv.operator, condition.pv.value)) {
+    return false;
+  }
+  if (
+    condition.batterySoc.enabled &&
+    !compareNumber(telemetry.batterySoc, condition.batterySoc.operator, condition.batterySoc.value)
+  ) {
+    return false;
+  }
+  if (condition.load.enabled && !compareNumber(telemetry.loadPower, condition.load.operator, condition.load.value)) {
+    return false;
+  }
+  if (
+    condition.time.enabled &&
+    !compareTime(telemetry.localHour, telemetry.localMinute, condition.time.operator, condition.time.value)
+  ) {
+    return false;
+  }
+  // Avoid firing empty conditions with no message.
+  if (!condition.message.trim()) return false;
+  // At least one field must be enabled.
+  if (!condition.pv.enabled && !condition.batterySoc.enabled && !condition.load.enabled && !condition.time.enabled) {
+    return false;
+  }
+  return true;
+}
+
+export function formatConditionSummary(condition: NotificationCondition): string {
+  const parts: string[] = [];
+  if (condition.pv.enabled) parts.push(`PV ${condition.pv.operator} ${condition.pv.value} kW`);
+  if (condition.batterySoc.enabled) parts.push(`Battery ${condition.batterySoc.operator} ${condition.batterySoc.value}%`);
+  if (condition.load.enabled) parts.push(`Load ${condition.load.operator} ${condition.load.value} kW`);
+  if (condition.time.enabled) parts.push(`Time ${condition.time.operator} ${condition.time.value}`);
+  return parts.length > 0 ? parts.join(" · ") : "No active rules";
+}
+
+export function conditionStorageLabel(): string {
+  return hasIndexedDb() ? "Stored locally in IndexedDB on this device" : "Stored locally on this device";
+}
