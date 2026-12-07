@@ -14,6 +14,14 @@ import {
   matchesCondition,
   type NotificationCondition,
 } from "@/lib/notification-conditions";
+import {
+  loadVoicePreference,
+  pickFallbackLang,
+  resolveVoice,
+  saveVoicePreference,
+  voicePreferenceLabel,
+  type VoicePreference,
+} from "@/lib/voice-settings";
 import { NotificationConditionsPanel } from "./notification-conditions";
 
 const CHIME_LEAD_MS = 450;
@@ -39,40 +47,17 @@ function getServerCapability() {
   return false;
 }
 
-function pickFemaleVoice(): SpeechSynthesisVoice | undefined {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return undefined;
-  }
-
-  const english = window.speechSynthesis
-    .getVoices()
-    .filter((voice) => voice.lang.toLowerCase().startsWith("en"));
-
-  const preferredNames = [
-    /female/i,
-    /samantha/i,
-    /zira/i,
-    /google us english/i,
-    /microsoft aria/i,
-    /microsoft jenny/i,
-    /karen/i,
-    /moira/i,
-    /tessa/i,
-    /victoria/i,
-    /serena/i,
-    /nora/i,
-    /ava/i,
-  ];
-
-  for (const pattern of preferredNames) {
-    const match = english.find((voice) => pattern.test(voice.name));
-    if (match) return match;
-  }
-
-  return english.find((voice) => voice.localService) ?? english[0];
+function getAvailableVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
+  return window.speechSynthesis.getVoices().slice();
 }
 
-function speak(message: string, urgent: boolean, onEnd?: () => void) {
+function speak(
+  message: string,
+  urgent: boolean,
+  pref: VoicePreference,
+  onEnd?: () => void,
+) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
   const synth = window.speechSynthesis;
@@ -80,17 +65,19 @@ function speak(message: string, urgent: boolean, onEnd?: () => void) {
   if (urgent) synth.cancel();
 
   const utterance = new SpeechSynthesisUtterance(message);
-  const voice = pickFemaleVoice();
+  const voice = resolveVoice(getAvailableVoices(), pref);
   if (voice) {
     utterance.voice = voice;
     utterance.lang = voice.lang;
   } else {
-    utterance.lang = "en-US";
+    utterance.lang = pickFallbackLang(pref, voice);
   }
 
-  // Slightly slower and higher-pitched reads as a calm, female voice.
-  utterance.rate = 0.85;
-  utterance.pitch = 1.05;
+  // Calm, clear delivery. Filipino voices can vary, so keep pitch neutral-ish.
+  const isFilipino = (voice?.lang || utterance.lang || "").toLowerCase().startsWith("fil") ||
+    (voice?.lang || utterance.lang || "").toLowerCase().startsWith("tl");
+  utterance.rate = isFilipino ? 0.9 : 0.85;
+  utterance.pitch = isFilipino ? 1.0 : 1.05;
   utterance.volume = urgent ? 0.95 : 0.72;
   utterance.onend = onEnd ?? null;
   utterance.onerror = onEnd ?? null;
@@ -172,6 +159,8 @@ export function VoiceAlerts({
   const [promptDismissed, setPromptDismissed] = useState(false);
   const [conditionsOpen, setConditionsOpen] = useState(false);
   const [customConditions, setCustomConditions] = useState<NotificationCondition[]>([]);
+  const [voicePref, setVoicePref] = useState<VoicePreference>({ kind: "auto" });
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   const telemetryRef = useRef({
     batterySoc,
@@ -184,10 +173,15 @@ export function VoiceAlerts({
   const chimeTimerRef = useRef<number | null>(null);
   const promptEnableRef = useRef<HTMLButtonElement>(null);
   const customConditionsRef = useRef<NotificationCondition[]>([]);
+  const voicePrefRef = useRef<VoicePreference>({ kind: "auto" });
 
   useEffect(() => {
     customConditionsRef.current = customConditions;
   }, [customConditions]);
+
+  useEffect(() => {
+    voicePrefRef.current = voicePref;
+  }, [voicePref]);
 
   // Restore the user's voice preference on this device. Audio may remain
   // blocked until the next user gesture; we unlock on first interaction.
@@ -199,6 +193,22 @@ export function VoiceAlerts({
     } catch {
       // ignore
     }
+    setVoicePref(loadVoicePreference());
+  }, []);
+
+  // Load available speech synthesis voices (browsers populate them async).
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const synth = window.speechSynthesis;
+    const refresh = () => setVoices(synth.getVoices().slice());
+    refresh();
+    synth.addEventListener?.("voiceschanged", refresh);
+    // Some browsers don't fire voiceschanged reliably; poll briefly.
+    const timers = [250, 1000, 2500].map((ms) => window.setTimeout(refresh, ms));
+    return () => {
+      synth.removeEventListener?.("voiceschanged", refresh);
+      timers.forEach((t) => window.clearTimeout(t));
+    };
   }, []);
 
   useEffect(() => {
@@ -306,7 +316,7 @@ export function VoiceAlerts({
 
     chimeTimerRef.current = window.setTimeout(() => {
       chimeTimerRef.current = null;
-      speak(condition.message, false);
+      speak(condition.message, false, voicePrefRef.current);
     }, CHIME_LEAD_MS);
   }, []);
 
@@ -359,7 +369,7 @@ export function VoiceAlerts({
       }
     }
 
-    // Prime the voice list so the first real warning uses a female voice.
+    // Prime the voice list so the first real warning uses the selected voice.
     window.speechSynthesis.getVoices();
     setEnabled(true);
     try {
@@ -374,7 +384,7 @@ export function VoiceAlerts({
     }
     chimeTimerRef.current = window.setTimeout(() => {
       chimeTimerRef.current = null;
-      speak("Voice alerts enabled.", false);
+      speak("Voice alerts enabled.", false, voicePrefRef.current);
     }, CHIME_LEAD_MS);
   }
 
@@ -393,6 +403,50 @@ export function VoiceAlerts({
     closeAudioContext(audioContextRef.current);
     audioContextRef.current = null;
   }
+
+  function handleVoiceChange(value: string) {
+    let next: VoicePreference;
+    if (value === "auto") next = { kind: "auto" };
+    else if (value === "filipino") next = { kind: "filipino" };
+    else if (value.startsWith("idx:")) {
+      const idx = Number(value.slice(4));
+      const v = Number.isFinite(idx) ? voices[idx] : undefined;
+      next = v
+        ? { kind: "voice", voiceURI: v.voiceURI, name: v.name, lang: v.lang }
+        : { kind: "auto" };
+    } else {
+      const v = voices.find((voice) => voice.voiceURI === value);
+      next = v
+        ? { kind: "voice", voiceURI: v.voiceURI, name: v.name, lang: v.lang }
+        : { kind: "auto" };
+    }
+    setVoicePref(next);
+    voicePrefRef.current = next;
+    saveVoicePreference(next);
+    // Quick preview when voice alerts are already enabled.
+    if (enabled) {
+      speak("This is the selected voice.", false, next);
+    }
+  }
+
+  const filipinoAvailable = voices.some((v) => {
+    const lang = (v.lang || "").toLowerCase().replace(/_/g, "-");
+    const name = (v.name || "").toLowerCase();
+    return (
+      lang === "fil" || lang.startsWith("fil-") ||
+      lang === "tl" || lang.startsWith("tl-") ||
+      name.includes("filipino") || name.includes("tagalog") || name.includes("pilipino")
+    );
+  });
+
+  const selectedVoiceValue = (() => {
+    if (voicePref.kind !== "voice") return voicePref.kind;
+    const byUri = voices.findIndex((v) => v.voiceURI && v.voiceURI === voicePref.voiceURI);
+    if (byUri >= 0) return `idx:${byUri}`;
+    const byNameLang = voices.findIndex((v) => v.name === voicePref.name && v.lang === voicePref.lang);
+    if (byNameLang >= 0) return `idx:${byNameLang}`;
+    return "auto";
+  })();
 
   if (!supported) return null;
 
@@ -418,6 +472,36 @@ export function VoiceAlerts({
           {enabled ? "Voice on" : "Enable voice"}
         </span>
       </button>
+      <label
+        className="pill inline-flex max-w-[220px] items-center gap-2"
+        title="Choose the voice used for spoken alerts"
+      >
+        <span className="hidden text-solar-muted sm:inline">Voice</span>
+        <select
+          value={selectedVoiceValue}
+          onChange={(e) => handleVoiceChange(e.target.value)}
+          className="max-w-[150px] bg-transparent text-white outline-none sm:max-w-[170px] [&_option]:bg-[#081423] [&_option]:text-white"
+          aria-label="Voice selection"
+        >
+          <option value="auto">Auto (English)</option>
+          <option value="filipino">
+            Filipino / Tagalog {filipinoAvailable ? "" : "(if available)"}
+          </option>
+          {voices.length > 0 ? (
+            <optgroup label="Installed voices">
+              {voices.map((v, i) => {
+                const value = `idx:${i}`;
+                return (
+                  <option key={`${i}-${v.voiceURI || v.name}-${v.lang}`} value={value}>
+                    {v.name} ({v.lang}){v.localService ? "" : " · network"}
+                  </option>
+                );
+              })}
+            </optgroup>
+          ) : null}
+        </select>
+      </label>
+
       <button
         type="button"
         onClick={() => setConditionsOpen(true)}

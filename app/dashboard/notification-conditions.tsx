@@ -125,8 +125,9 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
               Custom conditions
             </h2>
             <p className="mt-1 text-sm text-solar-muted">
-              Create rules using device time, PV harvest, battery, and load. When all enabled
-              rules match, the voice alert speaks your message. {conditionStorageLabel()}.
+              Create rules using a device time window, PV harvest, battery, and load. When all
+              enabled rules match (and the time is inside the window), the voice alert speaks your
+              message. {conditionStorageLabel()}.
             </p>
           </div>
           <button
@@ -293,16 +294,46 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                   inputType="number"
                   step="0.1"
                 />
-                <RuleRow
-                  label="Device time (24h)"
-                  enabled={editing.time.enabled}
-                  operator={editing.time.operator}
-                  value={editing.time.value}
-                  onEnabled={(v) => setEditing({ ...editing, time: { ...editing.time, enabled: v } })}
-                  onOperator={(v) => setEditing({ ...editing, time: { ...editing.time, operator: v } })}
-                  onValue={(v) => setEditing({ ...editing, time: { ...editing.time, value: v } })}
-                  inputType="time"
-                />
+                <div className="grid gap-2 rounded-xl border border-white/[0.07] bg-black/10 p-3 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,140px)_minmax(0,140px)] sm:items-center">
+                  <label className="flex items-center gap-2 text-sm text-white">
+                    <input
+                      type="checkbox"
+                      checked={editing.time.enabled}
+                      onChange={(e) =>
+                        setEditing({ ...editing, time: { ...editing.time, enabled: e.target.checked } })
+                      }
+                      className="h-4 w-4"
+                    />
+                    <span className="sm:hidden">Use</span>
+                  </label>
+                  <span className={`text-sm ${editing.time.enabled ? "text-white" : "text-solar-muted"}`}>
+                    Device time window (24h)
+                  </span>
+                  <label className="grid gap-1 text-xs text-solar-muted">
+                    <span>Start</span>
+                    <input
+                      type="time"
+                      value={editing.time.start ?? editing.time.value ?? "00:00"}
+                      onChange={(e) =>
+                        setEditing({ ...editing, time: { ...editing.time, start: e.target.value } })
+                      }
+                      disabled={!editing.time.enabled}
+                      className="h-10 rounded-lg border border-white/10 bg-[#081423] px-3 text-sm text-white outline-none disabled:opacity-50"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs text-solar-muted">
+                    <span>End</span>
+                    <input
+                      type="time"
+                      value={editing.time.end ?? editing.time.value ?? "23:59"}
+                      onChange={(e) =>
+                        setEditing({ ...editing, time: { ...editing.time, end: e.target.value } })
+                      }
+                      disabled={!editing.time.enabled}
+                      className="h-10 rounded-lg border border-white/10 bg-[#081423] px-3 text-sm text-white outline-none disabled:opacity-50"
+                    />
+                  </label>
+                </div>
 
                 <label className="grid gap-1.5 text-sm">
                   <span className="text-solar-muted">Voice message</span>
@@ -361,9 +392,9 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                   </button>
                 </div>
                 <p className="text-[11px] text-solar-muted/70">
-                  Tip: for your example, set PV &gt; 2.5, Battery &lt; 100, Time = 12:00, and a
-                  message like &quot;Don&apos;t open heavy loads yet because the battery is not
-                  full yet.&quot;
+                  Tip: set PV &gt; 2.5, Battery &lt; 100, Time 10:00–14:00, and a message like
+                  &quot;Don&apos;t open heavy loads yet because the battery is not full yet.&quot;
+                  The notification will only play during that time window.
                 </p>
               </div>
             </div>

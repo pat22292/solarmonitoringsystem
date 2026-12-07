@@ -8,9 +8,17 @@ export type ConditionField = {
 
 export type TimeConditionField = {
   enabled: boolean;
-  operator: CompareOperator;
   /** "HH:MM" 24h local device time */
-  value: string;
+  start: string;
+  /** "HH:MM" 24h local device time */
+  end: string;
+  /**
+   * Legacy single-time fields kept for backward compatibility with older saved
+   * conditions. When present (and start/end are missing), matching falls back
+   * to the old operator+value behavior.
+   */
+  operator?: CompareOperator;
+  value?: string;
 };
 
 export type NotificationCondition = {
@@ -89,20 +97,48 @@ function writeLocalFallback(conditions: NotificationCondition[]): void {
   }
 }
 
+function normalizeCondition(raw: NotificationCondition): NotificationCondition {
+  // Migrate legacy single-time conditions (operator+value) to start/end window.
+  const time = raw.time as TimeConditionField & { operator?: CompareOperator; value?: string };
+  const hasWindow = typeof time?.start === "string" && typeof time?.end === "string";
+  const legacyValue = typeof time?.value === "string" ? time.value : "12:00";
+  const normalizedTime: TimeConditionField = hasWindow
+    ? { enabled: !!time.enabled, start: time.start, end: time.end }
+    : {
+        enabled: !!time?.enabled,
+        start: legacyValue,
+        end: legacyValue,
+        operator: time?.operator,
+        value: time?.value,
+      };
+
+  return {
+    ...defaultCondition(),
+    ...raw,
+    time: normalizedTime,
+  };
+}
+
 export async function loadConditions(): Promise<NotificationCondition[]> {
-  if (!hasIndexedDb()) return readLocalFallback();
+  const normalizeList = (items: unknown[]): NotificationCondition[] =>
+    (Array.isArray(items) ? items : [])
+      .filter((item): item is NotificationCondition => !!item && typeof item === "object")
+      .map((item) => normalizeCondition(item as NotificationCondition))
+      .sort((a, b) => a.createdAt - b.createdAt);
+
+  if (!hasIndexedDb()) return normalizeList(readLocalFallback());
   try {
     const db = await openDb();
     const tx = db.transaction(STORE, "readonly");
     const store = tx.objectStore(STORE);
     const items = await requestToPromise(store.getAll() as IDBRequest<NotificationCondition[]>);
     db.close();
-    const list = Array.isArray(items) ? items : [];
+    const list = normalizeList(items as unknown[]);
     // Keep localStorage mirror for environments where IDB is flaky.
     writeLocalFallback(list);
-    return list.sort((a, b) => a.createdAt - b.createdAt);
+    return list;
   } catch {
-    return readLocalFallback();
+    return normalizeList(readLocalFallback());
   }
 }
 
@@ -156,7 +192,7 @@ export function defaultCondition(): NotificationCondition {
     pv: { enabled: true, operator: ">", value: 2.5 },
     batterySoc: { enabled: true, operator: "<", value: 100 },
     load: { enabled: false, operator: ">", value: 0 },
-    time: { enabled: false, operator: "=", value: "12:00" },
+    time: { enabled: false, start: "06:00", end: "18:00" },
     message:
       "Solar harvest is high but the battery is not full yet. Avoid heavy loads for now.",
     cooldownMinutes: 10,
@@ -187,25 +223,40 @@ function parseTimeToMinutes(value: string): number | null {
   return hour * 60 + minute;
 }
 
-function compareTime(
+function compareTimeWindow(
   localHour: number,
   localMinute: number,
-  operator: CompareOperator,
-  target: string,
+  field: TimeConditionField,
 ): boolean {
-  const targetMinutes = parseTimeToMinutes(target);
-  if (targetMinutes === null) return false;
-  const actualMinutes = localHour * 60 + localMinute;
-  switch (operator) {
-    case "=":
-      return actualMinutes === targetMinutes;
-    case "<":
-      return actualMinutes < targetMinutes;
-    case ">":
-      return actualMinutes > targetMinutes;
-    default:
-      return false;
+  const startMinutes = parseTimeToMinutes(field.start);
+  const endMinutes = parseTimeToMinutes(field.end);
+
+  // Backward compatibility for older saved conditions using operator+value.
+  if (startMinutes === null || endMinutes === null) {
+    const legacyValue = field.value ?? "";
+    const legacyOperator = field.operator ?? "=";
+    const targetMinutes = parseTimeToMinutes(legacyValue);
+    if (targetMinutes === null) return false;
+    const actualMinutes = localHour * 60 + localMinute;
+    switch (legacyOperator) {
+      case "=":
+        return actualMinutes === targetMinutes;
+      case "<":
+        return actualMinutes < targetMinutes;
+      case ">":
+        return actualMinutes > targetMinutes;
+      default:
+        return false;
+    }
   }
+
+  const actualMinutes = localHour * 60 + localMinute;
+  // Normal same-day window (e.g. 06:00-18:00). End is inclusive.
+  if (startMinutes <= endMinutes) {
+    return actualMinutes >= startMinutes && actualMinutes <= endMinutes;
+  }
+  // Overnight window (e.g. 22:00-05:00).
+  return actualMinutes >= startMinutes || actualMinutes <= endMinutes;
 }
 
 export function matchesCondition(
@@ -227,7 +278,7 @@ export function matchesCondition(
   }
   if (
     condition.time.enabled &&
-    !compareTime(telemetry.localHour, telemetry.localMinute, condition.time.operator, condition.time.value)
+    !compareTimeWindow(telemetry.localHour, telemetry.localMinute, condition.time)
   ) {
     return false;
   }
@@ -240,12 +291,21 @@ export function matchesCondition(
   return true;
 }
 
+function formatTimeWindow(field: TimeConditionField): string {
+  const start = parseTimeToMinutes(field.start);
+  const end = parseTimeToMinutes(field.end);
+  if (start !== null && end !== null) return `Time ${field.start}–${field.end}`;
+  // Legacy fallback
+  if (field.value) return `Time ${field.operator ?? "="} ${field.value}`;
+  return "Time (not set)";
+}
+
 export function formatConditionSummary(condition: NotificationCondition): string {
   const parts: string[] = [];
   if (condition.pv.enabled) parts.push(`PV ${condition.pv.operator} ${condition.pv.value} kW`);
   if (condition.batterySoc.enabled) parts.push(`Battery ${condition.batterySoc.operator} ${condition.batterySoc.value}%`);
   if (condition.load.enabled) parts.push(`Load ${condition.load.operator} ${condition.load.value} kW`);
-  if (condition.time.enabled) parts.push(`Time ${condition.time.operator} ${condition.time.value}`);
+  if (condition.time.enabled) parts.push(formatTimeWindow(condition.time));
   return parts.length > 0 ? parts.join(" · ") : "No active rules";
 }
 
