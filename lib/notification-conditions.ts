@@ -28,6 +28,7 @@ export type NotificationCondition = {
   pv: ConditionField;
   batterySoc: ConditionField;
   load: ConditionField;
+  grid: ConditionField;
   time: TimeConditionField;
   message: string;
   /** Minimum minutes between repeated announcements of the same condition. */
@@ -40,6 +41,8 @@ export type ConditionTelemetry = {
   generationPower: number;
   batterySoc: number;
   loadPower: number;
+  batteryPower: number;
+  gridPower: number;
   /** Local device hour 0-23 */
   localHour: number;
   /** Local device minute 0-59 */
@@ -115,6 +118,7 @@ function normalizeCondition(raw: NotificationCondition): NotificationCondition {
   return {
     ...defaultCondition(),
     ...raw,
+    grid: raw.grid ?? { enabled: false, operator: ">", value: 0 },
     time: normalizedTime,
   };
 }
@@ -192,6 +196,7 @@ export function defaultCondition(): NotificationCondition {
     pv: { enabled: true, operator: ">", value: 2.5 },
     batterySoc: { enabled: true, operator: "<", value: 100 },
     load: { enabled: false, operator: ">", value: 0 },
+    grid: { enabled: false, operator: ">", value: 0 },
     time: { enabled: false, start: "06:00", end: "18:00" },
     message:
       "Solar harvest is high but the battery is not full yet. Avoid heavy loads for now.",
@@ -277,6 +282,12 @@ export function matchesCondition(
     return false;
   }
   if (
+    condition.grid.enabled &&
+    !compareNumber(Math.abs(telemetry.gridPower), condition.grid.operator, condition.grid.value)
+  ) {
+    return false;
+  }
+  if (
     condition.time.enabled &&
     !compareTimeWindow(telemetry.localHour, telemetry.localMinute, condition.time)
   ) {
@@ -285,7 +296,13 @@ export function matchesCondition(
   // Avoid firing empty conditions with no message.
   if (!condition.message.trim()) return false;
   // At least one field must be enabled.
-  if (!condition.pv.enabled && !condition.batterySoc.enabled && !condition.load.enabled && !condition.time.enabled) {
+  if (
+    !condition.pv.enabled &&
+    !condition.batterySoc.enabled &&
+    !condition.load.enabled &&
+    !condition.grid.enabled &&
+    !condition.time.enabled
+  ) {
     return false;
   }
   return true;
@@ -305,6 +322,7 @@ export function formatConditionSummary(condition: NotificationCondition): string
   if (condition.pv.enabled) parts.push(`PV ${condition.pv.operator} ${condition.pv.value} kW`);
   if (condition.batterySoc.enabled) parts.push(`Battery ${condition.batterySoc.operator} ${condition.batterySoc.value}%`);
   if (condition.load.enabled) parts.push(`Load ${condition.load.operator} ${condition.load.value} kW`);
+  if (condition.grid.enabled) parts.push(`Grid ${condition.grid.operator} ${condition.grid.value} kW`);
   if (condition.time.enabled) parts.push(formatTimeWindow(condition.time));
   return parts.length > 0 ? parts.join(" · ") : "No active rules";
 }
@@ -312,3 +330,58 @@ export function formatConditionSummary(condition: NotificationCondition): string
 export function conditionStorageLabel(): string {
   return hasIndexedDb() ? "Stored locally in IndexedDB on this device" : "Stored locally on this device";
 }
+
+function formatTemplateNumber(value: number, digits = 1): string {
+  if (!Number.isFinite(value)) return "0";
+  const fixed = value.toFixed(digits);
+  return fixed.replace(/\.0+$|(?<=\.\d*[1-9])0+$/, "").replace(/\.$/, "");
+}
+
+export function renderConditionMessage(
+  template: string,
+  telemetry: ConditionTelemetry,
+): string {
+  const gridAbs = Math.abs(telemetry.gridPower);
+  const batteryAbs = Math.abs(telemetry.batteryPower);
+  const gridStatus =
+    telemetry.gridPower > 0.05
+      ? "importing from grid"
+      : telemetry.gridPower < -0.05
+        ? "exporting to grid"
+        : "not using grid";
+
+  const replacements: Record<string, string> = {
+    "{pvKw}": formatTemplateNumber(telemetry.generationPower, 2),
+    "{pv}": formatTemplateNumber(telemetry.generationPower, 2),
+    "{batterySoc}": formatTemplateNumber(telemetry.batterySoc, 0),
+    "{batteryPercent}": formatTemplateNumber(telemetry.batterySoc, 0),
+    "{batteryPowerKw}": formatTemplateNumber(batteryAbs, 2),
+    "{batteryPower}": formatTemplateNumber(batteryAbs, 2),
+    "{batteryStatus}": telemetry.batteryPower > 0.05 ? "discharging" : telemetry.batteryPower < -0.05 ? "charging" : "idle",
+    "{loadKw}": formatTemplateNumber(telemetry.loadPower, 2),
+    "{loadPowerKw}": formatTemplateNumber(telemetry.loadPower, 2),
+    "{load}": formatTemplateNumber(telemetry.loadPower, 2),
+    "{gridKw}": formatTemplateNumber(gridAbs, 2),
+    "{gridPowerKw}": formatTemplateNumber(gridAbs, 2),
+    "{grid}": formatTemplateNumber(gridAbs, 2),
+    "{gridStatus}": gridStatus,
+    "{time}": `${String(telemetry.localHour).padStart(2, "0")}:${String(telemetry.localMinute).padStart(2, "0")}`,
+  };
+
+  let out = template;
+  for (const [token, value] of Object.entries(replacements)) {
+    out = out.split(token).join(value);
+  }
+  return out;
+}
+
+export const CONDITION_MESSAGE_TOKENS: Array<{ token: string; label: string; description: string }> = [
+  { token: "{pvKw}", label: "PV kW", description: "Current solar generation (kW)" },
+  { token: "{batterySoc}", label: "Battery %", description: "Battery state of charge (%)" },
+  { token: "{batteryPowerKw}", label: "Battery kW", description: "Battery power magnitude (kW)" },
+  { token: "{batteryStatus}", label: "Battery status", description: "charging / discharging / idle" },
+  { token: "{loadKw}", label: "Load kW", description: "Home load consumption (kW)" },
+  { token: "{gridKw}", label: "Grid kW", description: "Grid power magnitude (kW)" },
+  { token: "{gridStatus}", label: "Grid status", description: "importing / exporting / not using grid" },
+  { token: "{time}", label: "Time", description: "Current device time (HH:MM)" },
+];

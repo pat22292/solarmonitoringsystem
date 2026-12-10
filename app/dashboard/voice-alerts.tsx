@@ -12,6 +12,7 @@ import { AlertIcon, CloseIcon } from "@/components/icons";
 import {
   loadConditions,
   matchesCondition,
+  renderConditionMessage,
   type NotificationCondition,
 } from "@/lib/notification-conditions";
 import {
@@ -137,6 +138,7 @@ type VoiceAlertsProps = {
   batteryPower: number;
   generationPower: number;
   loadPower: number;
+  gridPower: number;
   timeZone: string;
   promptAfterLogin?: boolean;
 };
@@ -146,6 +148,7 @@ export function VoiceAlerts({
   batteryPower,
   generationPower,
   loadPower,
+  gridPower,
   timeZone,
   promptAfterLogin = false,
 }: VoiceAlertsProps) {
@@ -167,6 +170,7 @@ export function VoiceAlerts({
     batteryPower,
     generationPower,
     loadPower,
+    gridPower,
   });
   const audioContextRef = useRef<AudioContext | null>(null);
   const lastCustomAnnouncedRef = useRef<Record<string, number>>({});
@@ -245,8 +249,9 @@ export function VoiceAlerts({
       batteryPower,
       generationPower,
       loadPower,
+      gridPower,
     };
-  }, [batterySoc, batteryPower, generationPower, loadPower]);
+  }, [batterySoc, batteryPower, generationPower, loadPower, gridPower]);
 
   useEffect(() => {
     let cancelled = false;
@@ -306,7 +311,15 @@ export function VoiceAlerts({
     };
   }, []);
 
-  const announceCustom = useCallback((condition: NotificationCondition) => {
+  const announceCustom = useCallback((condition: NotificationCondition, telemetry: {
+    generationPower: number;
+    batterySoc: number;
+    loadPower: number;
+    batteryPower: number;
+    gridPower: number;
+    localHour: number;
+    localMinute: number;
+  }) => {
     playChime(audioContextRef.current, "lead", false);
     lastCustomAnnouncedRef.current[condition.id] = Date.now();
 
@@ -314,9 +327,11 @@ export function VoiceAlerts({
       window.clearTimeout(chimeTimerRef.current);
     }
 
+    const message = renderConditionMessage(condition.message, telemetry);
+
     chimeTimerRef.current = window.setTimeout(() => {
       chimeTimerRef.current = null;
-      speak(condition.message, false, voicePrefRef.current);
+      speak(message, false, voicePrefRef.current);
     }, CHIME_LEAD_MS);
   }, []);
 
@@ -329,6 +344,8 @@ export function VoiceAlerts({
         generationPower: telemetryRef.current.generationPower,
         batterySoc: telemetryRef.current.batterySoc,
         loadPower: telemetryRef.current.loadPower,
+        batteryPower: telemetryRef.current.batteryPower,
+        gridPower: telemetryRef.current.gridPower,
         localHour: now.getHours(),
         localMinute: now.getMinutes(),
       };
@@ -338,7 +355,7 @@ export function VoiceAlerts({
         const cooldownMs = Math.max(1, condition.cooldownMinutes) * 60 * 1000;
         const last = lastCustomAnnouncedRef.current[condition.id] ?? 0;
         if (Date.now() - last < cooldownMs) continue;
-        announceCustom(condition);
+        announceCustom(condition, telemetry);
         // Announce at most one custom condition per check to avoid overlap.
         break;
       }

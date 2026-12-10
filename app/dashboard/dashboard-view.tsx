@@ -136,6 +136,7 @@ export function DashboardView({
               batteryPower={batteryPower}
               generationPower={generation}
               loadPower={loadPower}
+              gridPower={gridPower}
               timeZone={process.env.SOLAR_TIME_ZONE ?? "Asia/Manila"}
               promptAfterLogin={promptVoice}
             />

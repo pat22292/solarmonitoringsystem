@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "@/components/icons";
 import {
+  CONDITION_MESSAGE_TOKENS,
   conditionStorageLabel,
   defaultCondition,
   deleteCondition,
@@ -357,6 +358,22 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                         inputType="number"
                         step="0.1"
                       />
+                      <RuleRow
+                        label="Grid power (kW, import/export magnitude)"
+                        enabled={editing.grid.enabled}
+                        operator={editing.grid.operator}
+                        value={String(editing.grid.value)}
+                        onEnabled={(v) => setEditing({ ...editing, grid: { ...editing.grid, enabled: v } })}
+                        onOperator={(v) => setEditing({ ...editing, grid: { ...editing.grid, operator: v } })}
+                        onValue={(v) =>
+                          setEditing({
+                            ...editing,
+                            grid: { ...editing.grid, value: v === "" ? 0 : Number(v) },
+                          })
+                        }
+                        inputType="number"
+                        step="0.1"
+                      />
                       <div className="grid gap-2 rounded-xl border border-white/[0.07] bg-black/10 p-3 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,140px)_minmax(0,140px)] sm:items-center">
                         <label className="flex items-center gap-2 text-sm text-white">
                           <input
@@ -399,16 +416,48 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                       </div>
 
                       <label className="grid gap-1.5 text-sm">
-                        <span className="text-solar-muted">Voice message</span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-solar-muted">Voice message</span>
+                          <span className="text-[11px] text-solar-muted/70">
+                            Use placeholders to insert live API values
+                          </span>
+                        </div>
                         <textarea
                           value={editing.message}
                           onChange={(e) => setEditing({ ...editing, message: e.target.value })}
                           rows={3}
-                          placeholder="Message to speak when all enabled rules match..."
+                          placeholder="Example: Battery is {batterySoc}% and load is {loadKw} kilowatts."
                           className={`rounded-xl border border-white/10 bg-[#081423] px-3 py-2 text-white outline-none ${
                             isEditingExisting ? "focus:border-solar-cyan/50" : "focus:border-solar-gold/50"
                           }`}
                         />
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {CONDITION_MESSAGE_TOKENS.map((item) => (
+                            <button
+                              key={item.token}
+                              type="button"
+                              title={`${item.description} (${item.token})`}
+                              onClick={() =>
+                                setEditing({
+                                  ...editing,
+                                  message: editing.message
+                                    ? `${editing.message}${editing.message.endsWith(" ") ? "" : " "}${item.token}`
+                                    : item.token,
+                                })
+                              }
+                              className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                                isEditingExisting
+                                  ? "border-solar-cyan/20 bg-solar-cyan/5 text-solar-cyan hover:border-solar-cyan/40"
+                                  : "border-solar-gold/20 bg-solar-gold/5 text-solar-gold hover:border-solar-gold/40"
+                              }`}
+                            >
+                              + {item.label}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-solar-muted/70">
+                          Available: {CONDITION_MESSAGE_TOKENS.map((item) => item.token).join(", ")}
+                        </p>
                       </label>
 
                       <div className="grid gap-4 sm:grid-cols-2">
