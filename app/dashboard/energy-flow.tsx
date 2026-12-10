@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import {
   BatteryLevelIcon,
   CloseIcon,
@@ -155,6 +155,33 @@ function buildConnectors(
   ];
 }
 
+function subscribeCompactFlow(callback: () => void) {
+  const media = window.matchMedia("(max-width: 639px)");
+  media.addEventListener("change", callback);
+  return () => media.removeEventListener("change", callback);
+}
+
+function getCompactFlow() {
+  return window.matchMedia("(max-width: 639px)").matches;
+}
+
+function getCompactFlowServer() {
+  return false;
+}
+
+function subscribePageVisibility(callback: () => void) {
+  document.addEventListener("visibilitychange", callback);
+  return () => document.removeEventListener("visibilitychange", callback);
+}
+
+function getPageVisible() {
+  return document.visibilityState !== "hidden";
+}
+
+function getPageVisibleServer() {
+  return true;
+}
+
 export function EnergyFlow({
   generation,
   batteryPower,
@@ -175,6 +202,8 @@ export function EnergyFlow({
   const [fullscreen, setFullscreen] = useState(false);
   const [refreshing, startTransition] = useTransition();
   const router = useRouter();
+  const compact = useSyncExternalStore(subscribeCompactFlow, getCompactFlow, getCompactFlowServer);
+  const pageVisible = useSyncExternalStore(subscribePageVisibility, getPageVisible, getPageVisibleServer);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -246,6 +275,9 @@ export function EnergyFlow({
     workingState,
   };
 
+  const layout = compact ? MOBILE_LAYOUT : DESKTOP_LAYOUT;
+  const animate = pageVisible || fullscreen;
+
   return (
     <section
       className={fullscreen ? "energy-flow-fullscreen" : "panel relative overflow-hidden p-6 sm:p-8"}
@@ -304,24 +336,14 @@ export function EnergyFlow({
       )}
 
       <div className={fullscreen ? "flex h-full w-full flex-1 items-center justify-center" : "flex flex-1 w-full items-center justify-center"}>
-        <div className="hidden w-full sm:block">
-          <FlowDiagram
-            layout={DESKTOP_LAYOUT}
-            idPrefix="flow-desktop"
-            compact={false}
-            fullscreen={fullscreen}
-            {...sharedProps}
-          />
-        </div>
-        <div className="block w-full sm:hidden">
-          <FlowDiagram
-            layout={MOBILE_LAYOUT}
-            idPrefix="flow-mobile"
-            compact
-            fullscreen={fullscreen}
-            {...sharedProps}
-          />
-        </div>
+        <FlowDiagram
+          layout={layout}
+          idPrefix={compact ? "flow-mobile" : "flow-desktop"}
+          compact={compact}
+          fullscreen={fullscreen}
+          animate={animate}
+          {...sharedProps}
+        />
       </div>
     </section>
   );
@@ -332,6 +354,7 @@ function FlowDiagram({
   idPrefix,
   compact,
   fullscreen,
+  animate,
   generation,
   batteryPower,
   batterySoc,
@@ -354,6 +377,7 @@ function FlowDiagram({
   idPrefix: string;
   compact: boolean;
   fullscreen: boolean;
+  animate: boolean;
   generation: number;
   batteryPower: number;
   batterySoc: number;
@@ -492,7 +516,7 @@ function FlowDiagram({
                   : `url(#${idPrefix}-arrow-idle)`
               }
             />
-            {connector.active ? (
+            {connector.active && animate ? (
               <g
                 className="flow-dot-svg"
                 filter={`url(#${idPrefix}-dot-glow)`}

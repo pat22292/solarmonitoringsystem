@@ -324,6 +324,7 @@ export function VoiceAlerts({
     if (!enabled) return;
 
     const runCustomChecks = () => {
+      if (document.visibilityState === "hidden") return;
       const now = new Date();
       const telemetry = {
         generationPower: telemetryRef.current.generationPower,
@@ -345,10 +346,15 @@ export function VoiceAlerts({
     };
 
     const customTimer = window.setInterval(runCustomChecks, CUSTOM_CHECK_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") runCustomChecks();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     runCustomChecks();
 
     return () => {
       window.clearInterval(customTimer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [enabled, announceCustom]);
 

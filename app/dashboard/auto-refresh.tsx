@@ -35,6 +35,10 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
       return;
     }
 
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return;
+    }
+
     refreshingRef.current = true;
     resetCountdown();
 
@@ -57,6 +61,7 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
   useEffect(() => {
     if (pending) return;
     const timer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
       const next = Math.max(0, secondsRef.current - 1);
       secondsRef.current = next;
       setSeconds(next);
@@ -72,6 +77,15 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
     }, STUCK_REFRESH_MS);
     return () => window.clearTimeout(timer);
   }, [pending]);
+
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState !== "visible") return;
+      if (secondsRef.current <= 0) refresh();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh]);
 
   useEffect(() => {
     function onOnline() {
