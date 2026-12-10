@@ -17,9 +17,11 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
   const [failed, setFailed] = useState(false);
   const refreshingRef = useRef(false);
   const secondsRef = useRef(INTERVAL_SECONDS);
+  const nextRefreshAtRef = useRef<number>(Date.now() + INTERVAL_SECONDS * 1000);
 
   const resetCountdown = useCallback(() => {
     secondsRef.current = INTERVAL_SECONDS;
+    nextRefreshAtRef.current = Date.now() + INTERVAL_SECONDS * 1000;
     setSeconds(INTERVAL_SECONDS);
   }, []);
 
@@ -32,10 +34,6 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setFailed(true);
       resetCountdown();
-      return;
-    }
-
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
       return;
     }
 
@@ -60,15 +58,35 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
 
   useEffect(() => {
     if (pending) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "hidden") return;
-      const next = Math.max(0, secondsRef.current - 1);
-      secondsRef.current = next;
-      setSeconds(next);
-      if (next === 0) refresh();
-    }, 1000);
+
+    const syncCountdown = () => {
+      const remaining = Math.max(0, Math.ceil((nextRefreshAtRef.current - Date.now()) / 1000));
+      secondsRef.current = remaining;
+      // Only update visible UI state when the tab is visible to avoid background rerenders.
+      if (document.visibilityState !== "hidden") {
+        setSeconds((prev) => (prev === remaining ? prev : remaining));
+      }
+      if (remaining <= 0) refresh();
+    };
+
+    // Run once to align state after visibility/pending changes.
+    syncCountdown();
+
+    const timer = window.setInterval(syncCountdown, 1000);
     return () => window.clearInterval(timer);
   }, [pending, refresh]);
+
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState !== "visible") return;
+      const remaining = Math.max(0, Math.ceil((nextRefreshAtRef.current - Date.now()) / 1000));
+      secondsRef.current = remaining;
+      setSeconds(remaining);
+      if (remaining <= 0) refresh();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh]);
 
   useEffect(() => {
     if (!pending) return;
@@ -77,15 +95,6 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
     }, STUCK_REFRESH_MS);
     return () => window.clearTimeout(timer);
   }, [pending]);
-
-  useEffect(() => {
-    function onVisible() {
-      if (document.visibilityState !== "visible") return;
-      if (secondsRef.current <= 0) refresh();
-    }
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refresh]);
 
   useEffect(() => {
     function onOnline() {

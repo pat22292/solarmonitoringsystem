@@ -324,7 +324,6 @@ export function VoiceAlerts({
     if (!enabled) return;
 
     const runCustomChecks = () => {
-      if (document.visibilityState === "hidden") return;
       const now = new Date();
       const telemetry = {
         generationPower: telemetryRef.current.generationPower,
