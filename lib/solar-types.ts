@@ -41,6 +41,8 @@ export type Station = {
   area?: string;
   address?: string;
   installedCapacity?: number;
+  installedAt?: string;
+  createdAt?: string;
   totalEarnings?: number;
   energyIncomePrice?: number;
   currencyCode?: string;
@@ -100,9 +102,25 @@ export type Paginated<T> = {
   list: T[];
 };
 
+export type MonthlyEnergySummary = {
+  /** PV generated this month (kWh). */
+  pvGenerated?: number;
+  /** Total home consumption this month (kWh). */
+  consumption?: number;
+  /** Energy imported from the grid this month (kWh). */
+  gridImport?: number;
+  /** Energy exported to the grid this month (kWh). */
+  gridExport?: number;
+  /** Energy put into the battery this month (kWh). */
+  batteryCharge?: number;
+  /** Energy taken out of the battery this month (kWh). */
+  batteryDischarge?: number;
+};
+
 export type DashboardData = {
   station: Station;
   device: Device;
   state: DeviceState;
+  monthlySummary?: MonthlyEnergySummary;
   fetchedAt: string;
 };

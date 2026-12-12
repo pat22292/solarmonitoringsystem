@@ -18,10 +18,11 @@ import {
   fieldValue,
   telemetryRows,
 } from "@/lib/dashboard";
-import { dateTime, money, num, timeOnly } from "@/lib/format";
+import { dateOnly, dateTime, num, timeOnly } from "@/lib/format";
 import type { DashboardData, TelemetryField } from "@/lib/solar-types";
 import { AutoRefresh } from "./auto-refresh";
 import { logoutAction } from "./actions";
+import { EarningsSummary, EnergyRateRow } from "./energy-rate";
 import { EnergyFlow } from "./energy-flow";
 import { LogoutButton } from "./logout-button";
 import { VoiceAlerts } from "./voice-alerts";
@@ -64,7 +65,7 @@ export function DashboardView({
   account: string;
   promptVoice?: boolean;
 }) {
-  const { station, device, state, fetchedAt } = data;
+  const { station, device, state, monthlySummary, fetchedAt } = data;
   const generation = fieldValue(state, "generationPower");
   const batteryPower = fieldValue(state, "batteryPower");
   const batterySoc = fieldValue(state, "batterySoc");
@@ -82,15 +83,37 @@ export function DashboardView({
     Number(device.dailyProducedQuantity ?? 0);
   const monthly =
     fieldValue(state, "monthlyGeneration") ||
-    Number(station.summaryProperty?.monthlyProducedQuantity ?? 0);
+    Number(station.summaryProperty?.monthlyProducedQuantity ?? 0) ||
+    Number(monthlySummary?.pvGenerated ?? 0);
+  // Live telemetry can report 0 for counters the portal does not track, so
+  // take the larger of telemetry and the monthly summary instead of letting a
+  // zero hide the summary value.
+  const monthlyGridImport =
+    Math.max(
+      fieldValue(state, "monthlyGridImport"),
+      Number(monthlySummary?.gridImport ?? 0),
+    ) || undefined;
+  const monthlyGridExport =
+    Math.max(
+      fieldValue(state, "monthlyGridExport"),
+      Number(monthlySummary?.gridExport ?? 0),
+    ) || undefined;
+  const monthlyBatteryDischarge =
+    Math.max(
+      fieldValue(state, "monthlyBatteryDischarge"),
+      Number(monthlySummary?.batteryDischarge ?? 0),
+    ) || undefined;
   const yearly =
     fieldValue(state, "yearlyGeneration") ||
     Number(station.summaryProperty?.yearlyProducedQuantity ?? 0);
   const total =
     fieldValue(state, "totalGeneration") ||
     Number(station.summaryProperty?.totalProducedQuantity ?? 0);
-  const earnings =
-    Number(station.totalEarnings ?? station.summaryProperty?.totalIncome ?? 0);
+  const lifetimeEarnings = Number(
+    station.totalEarnings ?? station.summaryProperty?.totalIncome ?? 0,
+  );
+  const installedAt = station.installedAt || station.createdAt;
+  const energyRate = Number(station.energyIncomePrice ?? 0);
   const co2 = Number(
     station.summaryProperty?.co2EmissionReduction ??
     station.summaryProperty?.savingStandardCarbon ??
@@ -225,27 +248,32 @@ export function DashboardView({
                   value={dateTime(state.time || device.lastDataAt)}
                 />
                 <InfoRow
-                  icon={<ChartIcon className="h-4 w-4" />}
-                  label="Energy rate"
-                  value={`${money(station.energyIncomePrice, station.currencyCode)} / kWh`}
+                  icon={<ClockIcon className="h-4 w-4" />}
+                  label="Installed"
+                  value={dateOnly(installedAt)}
+                />
+                <EnergyRateRow
+                  stationId={station.id}
+                  defaultRate={energyRate}
+                  currencyCode={station.currencyCode}
                 />
               </div>
             </div>
 
-            <div className="mt-7 grid grid-cols-2 gap-3 border-t border-white/[0.07] pt-5">
-              <div className="panel-soft p-4">
-                <p className="text-[11px] text-solar-muted">Lifetime earnings</p>
-                <p className="mt-1.5 text-xl font-bold text-solar-mint tabular-nums">
-                  {money(earnings, station.currencyCode)}
-                </p>
-              </div>
-              <div className="panel-soft p-4">
-                <p className="text-[11px] text-solar-muted">CO₂ offset</p>
-                <p className="mt-1.5 text-xl font-bold text-solar-cyan tabular-nums">
-                  {num(co2, 0)} <span className="text-xs font-medium">kg</span>
-                </p>
-              </div>
-            </div>
+            <EarningsSummary
+              stationId={station.id}
+              defaultRate={energyRate}
+              currencyCode={station.currencyCode}
+              dailyKwh={daily}
+              monthlyKwh={monthly}
+              monthlyGridImport={monthlyGridImport}
+              monthlyGridExport={monthlyGridExport}
+              monthlyBatteryDischarge={monthlyBatteryDischarge}
+              totalKwh={total}
+              lifetimeEarnings={lifetimeEarnings}
+              co2={co2}
+              installedAt={installedAt}
+            />
           </div>
         </section>
 

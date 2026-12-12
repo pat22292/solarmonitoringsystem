@@ -9,6 +9,7 @@ import type {
   Device,
   DeviceState,
   LoginData,
+  MonthlyEnergySummary,
   Paginated,
   Station,
 } from "@/lib/solar-types";
@@ -254,4 +255,187 @@ export async function getLatestState(
     token,
     query: { deviceId, dataSource: 1 },
   });
+}
+
+type SummaryProperty = {
+  property?: {
+    key?: string;
+    name?: string;
+    description?: string;
+    unit?: string;
+  };
+  timePoints?: Array<{
+    time?: string;
+    value?: number;
+    isRealValue?: boolean;
+  }>;
+};
+
+type SummaryResponse = {
+  properties?: SummaryProperty[];
+};
+
+/**
+ * Different inverter families publish the same monthly quantity under
+ * different keys, so fall back to the property's display name/description.
+ * The metric keys are not guaranteed to be stable across models.
+ */
+function classifySummaryProperty(
+  key: string,
+  name: string,
+  description: string,
+): keyof MonthlyEnergySummary | undefined {
+  const lowerKey = key.toLowerCase();
+  const label = `${name} ${description}`.toLowerCase();
+
+  if (
+    lowerKey.includes("battery") ||
+    label.includes("battery") ||
+    label.includes("电池")
+  ) {
+    if (/discharg|放电/.test(`${lowerKey} ${label}`)) return "batteryDischarge";
+    if (/charg|充电/.test(`${lowerKey} ${label}`)) return "batteryCharge";
+  }
+
+  if (
+    /export|sell|togrid/.test(lowerKey) ||
+    /export|sell|to grid|上网|卖电/.test(label)
+  ) {
+    return "gridExport";
+  }
+
+  if (
+    lowerKey.includes("buy") ||
+    lowerKey.includes("gridimport") ||
+    /grid import|购电|买电/.test(label)
+  ) {
+    return "gridImport";
+  }
+
+  if (
+    /consume|consumption|load/.test(lowerKey) ||
+    /consum|load|用电|负荷/.test(label)
+  ) {
+    return "consumption";
+  }
+
+  if (
+    /pvgenerat|generatedenergy/.test(lowerKey) ||
+    /pv|solar|generat|发电/.test(label)
+  ) {
+    return "pvGenerated";
+  }
+
+  return undefined;
+}
+
+function currentSummaryPeriod(now = new Date()): {
+  year: string;
+  monthKey: string;
+} {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+    }).formatToParts(now);
+    const part = (type: string) =>
+      parts.find((item) => item.type === type)?.value ?? "";
+    const year = part("year");
+    const month = part("month");
+    return { year, monthKey: `${year}-${month}` };
+  } catch {
+    const year = String(now.getUTCFullYear());
+    const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+    return { year, monthKey: `${year}-${month}` };
+  }
+}
+
+/**
+ * Fetch the station's current-month energy totals. The same response carries
+ * PV generation, total consumption, and grid import, which lets the dashboard
+ * estimate how much home load was served by solar/battery instead of the grid.
+ */
+export async function getMonthlyEnergySummary(
+  token: string,
+  stationId: string,
+): Promise<MonthlyEnergySummary | undefined> {
+  const { year, monthKey } = currentSummaryPeriod();
+  const data = await request<SummaryResponse>(
+    "/stationOverView/stateAttributeSummary/category/yearly",
+    {
+      method: "POST",
+      token,
+      query: {
+        stationId,
+        summaryCategoryKey: "pvInverterElectricityQuantityClass",
+      },
+      body: { time: year },
+    },
+  );
+
+  const result: MonthlyEnergySummary = {};
+  for (const item of data.properties ?? []) {
+    const property = item.property;
+    const key = property?.key;
+    if (!key) continue;
+
+    const point = item.timePoints?.find(
+      (entry) => entry.time === monthKey && entry.isRealValue !== false,
+    );
+    const value = Number(point?.value);
+    if (!Number.isFinite(value)) continue;
+
+    const field = classifySummaryProperty(
+      key,
+      property?.name ?? "",
+      property?.description ?? "",
+    );
+    if (field) result[field] = value;
+  }
+
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+type DashboardEnergyPoint = {
+  time?: string;
+  value?: number;
+  isRealValue?: boolean;
+  batteryPackDisChargeQuantity?: number;
+  batteryPackChargeQuantity?: number;
+  generatedEnergy?: number;
+};
+
+function sumRealDashboardPoints(
+  points: DashboardEnergyPoint[] | undefined,
+  field: keyof DashboardEnergyPoint,
+): number | undefined {
+  if (!Array.isArray(points)) return undefined;
+
+  let total = 0;
+  let seen = false;
+  for (const point of points) {
+    if (!point || point.isRealValue === false) continue;
+    const numeric = Number(point[field] ?? point.value);
+    if (!Number.isFinite(numeric)) continue;
+    total += numeric;
+    seen = true;
+  }
+  return seen ? total : undefined;
+}
+
+/**
+ * The station-summary endpoint does not always publish battery discharge, so
+ * read the dedicated dashboard series as a second source. It is account-scoped
+ * (no stationId), which is fine for the single-station dashboard and is only
+ * used when the per-station summary has no discharge value.
+ */
+export async function getMonthlyBatteryDischarge(
+  token: string,
+): Promise<number | undefined> {
+  const points = await request<DashboardEnergyPoint[]>(
+    "/dashboard/summary/station/batteryPack/disCharge/monthly",
+    { method: "POST", token, body: {} },
+  );
+  return sumRealDashboardPoints(points, "batteryPackDisChargeQuantity");
 }

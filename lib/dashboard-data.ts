@@ -2,6 +2,8 @@ import { cacheLife, cacheTag } from "next/cache";
 import {
   getDevices,
   getLatestState,
+  getMonthlyBatteryDischarge,
+  getMonthlyEnergySummary,
   getStations,
   SolarApiError,
 } from "@/lib/solar-api";
@@ -30,7 +32,22 @@ export async function getDashboardData(
     throw new SolarApiError("No solar station is linked to this account.");
   }
 
-  const devices = await getDevices(accessToken, station.id);
+  const [devices, summary, dashboardBatteryDischarge] = await Promise.all([
+    getDevices(accessToken, station.id),
+    // Optional estimate inputs: an upstream failure must never hide live data.
+    getMonthlyEnergySummary(accessToken, station.id).catch(() => undefined),
+    getMonthlyBatteryDischarge(accessToken).catch(() => undefined),
+  ]);
+
+  const monthlySummary =
+    summary || dashboardBatteryDischarge !== undefined
+      ? {
+          ...summary,
+          batteryDischarge:
+            summary?.batteryDischarge ?? dashboardBatteryDischarge,
+        }
+      : undefined;
+
   const device = devices[0];
   if (!device) {
     throw new SolarApiError("No device was found for this station.");
@@ -54,6 +71,7 @@ export async function getDashboardData(
     station,
     device,
     state,
+    monthlySummary,
     fetchedAt: new Date().toISOString(),
   };
 }

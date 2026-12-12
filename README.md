@@ -24,6 +24,17 @@ and renders live station, device, and telemetry data in a Deye-style interface.
     at 7 AM local time
 - Generation overview, energy-flow diagram with a fullscreen focus mode, live
   metric cards, generation summary, inverter status, and a raw telemetry table
+- Current month and lifetime savings calculated from energy and an editable rate
+  - This month's savings is estimated as `(daily PV generation × billing-cycle days + this month's PV generation) × 90% × energy rate`, where the cycle length is anchored to the install date (DU-style billing period) instead of a fixed 30 days
+  - Lifetime earnings is estimated as `(daily PV generation × days since install + lifetime PV generation) × 90% × energy rate` (same projection style as this month's savings) so it doesn't under-count when the lifetime counter is low
+  - Battery discharge is read from the station summary when present, then from
+    the dedicated `batteryPack/disCharge/monthly` dashboard series. If neither
+    reports it, load that is not solar and not imported from the grid is
+    attributed to evening battery use
+  - The monthly card shows the solar and battery/evening shares separately,
+    with an on-screen note that the figure is an estimate
+  - The plant's configured rate is the first-login default
+  - Rate overrides are stored per station in `localStorage`, not on the server
 - Logout through `POST /apis/login/logout`
 - A separate `/legacy` client for old Android tablets (tested target: Android 5.x WebView)
   - Raw HTML, plain CSS, and ES5 JavaScript — no React, Next.js client bundle, or Tailwind
