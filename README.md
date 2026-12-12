@@ -26,7 +26,7 @@ and renders live station, device, and telemetry data in a Deye-style interface.
   metric cards, generation summary, inverter status, and a raw telemetry table
 - Current month and lifetime savings calculated from energy and an editable rate
   - This month's savings is estimated as `(daily PV generation × billing-cycle days + this month's PV generation) × 90% × energy rate`, where the cycle length is anchored to the install date (DU-style billing period) instead of a fixed 30 days
-  - Lifetime earnings is estimated as `(daily PV generation × days since install + lifetime PV generation) × 90% × energy rate` (same projection style as this month's savings) so it doesn't under-count when the lifetime counter is low
+  - Lifetime earnings is estimated as `daily PV generation × days since install × 90% × energy rate` (average projection from today's generation)
   - Battery discharge is read from the station summary when present, then from
     the dedicated `batteryPack/disCharge/monthly` dashboard series. If neither
     reports it, load that is not solar and not imported from the grid is

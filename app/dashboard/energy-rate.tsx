@@ -284,11 +284,9 @@ export function EarningsSummary({
   currencyCode?: string;
   dailyKwh: number;
   monthlyKwh: number;
-  monthlyConsumption?: number;
   monthlyGridImport?: number;
   monthlyGridExport?: number;
   monthlyBatteryDischarge?: number;
-  monthlyBatteryCharge?: number;
   totalKwh: number;
   lifetimeEarnings: number;
   co2: number;
@@ -318,16 +316,13 @@ export function EarningsSummary({
 
   const monthlySavings = monthlySelfConsumedKwh * rate;
 
-  // Lifetime: mirror this month's savings method — project daily PV generation
-  // over the days since install, plus the reported lifetime PV total, then apply
-  // the same conservative factor. This avoids under-counting when the inverter's
-  // lifetime counter is low.
+  // Lifetime: average projection based on today's PV generation over the days
+  // since install (no double-counting with the lifetime counter).
   const installedDays = daysSinceInstalled(installedAt);
   const lifetimeProjectedKwh =
     installedDays && dailyKwh > 0 ? Math.max(0, dailyKwh) * installedDays : 0;
-  const lifetimeBaseKwh = lifetimeProjectedKwh + Math.max(0, totalKwh);
   const lifetimeFromProjection =
-    lifetimeBaseKwh > 0 ? lifetimeBaseKwh * SAVINGS_FACTOR : 0;
+    lifetimeProjectedKwh > 0 ? lifetimeProjectedKwh * SAVINGS_FACTOR : 0;
   const lifetimeFromTotalKwh = totalKwh > 0 ? totalKwh * SAVINGS_FACTOR : 0;
   const lifetimeEstimatedKwh =
     lifetimeFromProjection > 0 ? lifetimeFromProjection : lifetimeFromTotalKwh;
@@ -343,7 +338,7 @@ export function EarningsSummary({
     <div className="mt-7 border-t border-white/[0.07] pt-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
         <div className="panel-soft p-4">
-          <p className="text-[11px] text-solar-muted">This month&apos;s savings*</p>
+          <p className="text-[11px] text-solar-muted">This month&apos;s estimated savings*</p>
           <p className="mt-1.5 text-lg font-bold text-solar-gold tabular-nums">
             {money(monthlySavings, currencyCode)}
           </p>
@@ -363,7 +358,7 @@ export function EarningsSummary({
           ) : null}
         </div>
         <div className="panel-soft p-4">
-          <p className="text-[11px] text-solar-muted">Lifetime earnings*</p>
+          <p className="text-[11px] text-solar-muted">Lifetime estimated savings*</p>
           <p className="mt-1.5 text-lg font-bold text-solar-mint tabular-nums">
             {money(lifetimeSavings, currencyCode)}
           </p>
@@ -375,7 +370,7 @@ export function EarningsSummary({
           {lifetimeIsEstimated ? (
             <p className="mt-0.5 text-[10px] leading-relaxed text-solar-muted/50">
               {lifetimeFromProjection > 0
-                ? `(${num(dailyKwh, 1)} kWh/day × ${installedDays ?? 0}d + ${num(totalKwh, 0)} kWh PV) × ${Math.round(SAVINGS_FACTOR * 100)}%`
+                ? `${num(dailyKwh, 1)} kWh/day × ${installedDays ?? 0}d × ${Math.round(SAVINGS_FACTOR * 100)}%`
                 : `${num(totalKwh, 0)} kWh lifetime PV × ${Math.round(SAVINGS_FACTOR * 100)}%`}
             </p>
           ) : null}
@@ -394,9 +389,9 @@ export function EarningsSummary({
         * Estimates only. This month: today&apos;s PV generation projected over a{" "}
         {cycleDays}-day billing cycle (anchored to the install date) plus this
         month&apos;s PV generation, × {Math.round(SAVINGS_FACTOR * 100)}%.
-        Lifetime: (today&apos;s PV generation × days since install + lifetime PV
-        generation) × {Math.round(SAVINGS_FACTOR * 100)}%. Actual savings vary
-        with weather, usage, and grid/battery behavior.
+        Lifetime: today&apos;s PV generation × days since install ×{" "}
+        {Math.round(SAVINGS_FACTOR * 100)}%. Actual savings vary with weather,
+        usage, and grid/battery behavior.
       </p>
     </div>
   );
