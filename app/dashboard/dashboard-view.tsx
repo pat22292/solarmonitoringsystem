@@ -264,7 +264,6 @@ export function DashboardView({
               stationId={station.id}
               defaultRate={energyRate}
               currencyCode={station.currencyCode}
-              dailyKwh={daily}
               monthlyKwh={monthly}
               monthlyGridImport={monthlyGridImport}
               monthlyGridExport={monthlyGridExport}

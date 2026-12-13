@@ -18,71 +18,21 @@ import {
 } from "@/lib/energy-rate";
 import { dateOnly, money, num } from "@/lib/format";
 
-function parseAnchorDay(installedAt?: string): number | null {
+const DAYS_PER_MONTH = 30.4375;
+
+// Fractional months since installation (average month length). Used to spread
+// lifetime PV generation into a stable monthly average instead of projecting
+// the day counter at whatever time of morning the dashboard was refreshed.
+function monthsSinceInstalled(installedAt?: string, now = new Date()): number | null {
   if (!installedAt) return null;
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(installedAt);
-  if (match) {
-    const day = Number(match[3]);
-    return day >= 1 && day <= 31 ? day : null;
-  }
-  const date = new Date(installedAt);
-  const day = date.getDate();
-  return Number.isFinite(day) ? day : null;
-}
-
-function daysInMonth(year: number, monthIndex: number): number {
-  return new Date(year, monthIndex + 1, 0).getDate();
-}
-
-// DU-style billing cycle anchored to the install day (e.g. installed Jul 8 ->
-// cycles run 8th-to-8th). Returns the number of days in the current cycle so
-// the monthly projection follows real billing periods (28-31) instead of a
-// fixed 30-day month.
-function billingCycleDays(installedAt: string | undefined, now = new Date()): number {
-  const anchorDay = parseAnchorDay(installedAt);
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  if (!anchorDay) return daysInMonth(year, month);
-
-  const thisMonthAnchor = Math.min(anchorDay, daysInMonth(year, month));
-  let startYear = year;
-  let startMonth = month;
-  if (now.getDate() < thisMonthAnchor) {
-    startMonth -= 1;
-    if (startMonth < 0) {
-      startMonth = 11;
-      startYear -= 1;
-    }
-  }
-
-  const startDay = Math.min(anchorDay, daysInMonth(startYear, startMonth));
-  const start = new Date(startYear, startMonth, startDay);
-
-  let nextYear = startYear;
-  let nextMonth = startMonth + 1;
-  if (nextMonth > 11) {
-    nextMonth = 0;
-    nextYear += 1;
-  }
-  const nextDay = Math.min(anchorDay, daysInMonth(nextYear, nextMonth));
-  const next = new Date(nextYear, nextMonth, nextDay);
-
-  const diff = Math.round((next.getTime() - start.getTime()) / 86400000);
-  return diff > 0 ? diff : daysInMonth(year, month);
-}
-
-function daysSinceInstalled(installedAt?: string, now = new Date()): number | null {
-  if (!installedAt) return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(installedAt);
-  let installed: Date;
-  if (match) {
-    installed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  } else {
-    installed = new Date(installedAt);
-  }
+  const installed = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(installedAt);
   if (!Number.isFinite(installed.getTime())) return null;
-  const diff = Math.floor((now.getTime() - installed.getTime()) / 86400000);
-  return diff > 0 ? diff : null;
+  const days = (now.getTime() - installed.getTime()) / 86400000;
+  if (days <= 0) return null;
+  return days / DAYS_PER_MONTH;
 }
 
 function subscribeToEnergyRate(
@@ -269,7 +219,6 @@ export function EarningsSummary({
   stationId,
   defaultRate,
   currencyCode,
-  dailyKwh,
   monthlyKwh,
   monthlyGridImport,
   monthlyGridExport,
@@ -282,7 +231,6 @@ export function EarningsSummary({
   stationId: string;
   defaultRate: number;
   currencyCode?: string;
-  dailyKwh: number;
   monthlyKwh: number;
   monthlyGridImport?: number;
   monthlyGridExport?: number;
@@ -302,33 +250,22 @@ export function EarningsSummary({
   // income, so they are not counted as home savings).
   const solarShareKwh = Math.max(0, pvKwh - gridExportKwh);
 
-  // Estimate monthly savings from daily PV generation projected over a full
-  // billing cycle, plus this month's PV generation, then keep 90% as a
-  // conservative figure (accounts for losses/variability and avoids over-counting).
-  // The cycle is anchored to the install date (DU-style monthly billing, e.g.
-  // installed Jul 8 -> 8th-to-8th), so the day count is dynamic (28-31) instead
-  // of a fixed 30.
-  const cycleDays = billingCycleDays(installedAt);
-  const SAVINGS_FACTOR = 0.9;
-  const projectedDailyKwh = Math.max(0, dailyKwh) * cycleDays;
-  const monthlyBaseKwh = projectedDailyKwh + pvKwh;
-  const monthlySelfConsumedKwh = monthlyBaseKwh * SAVINGS_FACTOR;
+  // Monthly savings: lifetime PV generation averaged over every month since
+  // installation, priced at the current rate. Anchoring to the lifetime total
+  // keeps the figure stable all day instead of projecting today's counter.
+  const totalPvKwh = Math.max(0, totalKwh);
+  const monthsElapsed = monthsSinceInstalled(installedAt);
+  const hasMonthlyAverage =
+    totalPvKwh > 0 && monthsElapsed !== null && monthsElapsed > 0;
+  const monthlyAverageKwh = hasMonthlyAverage
+    ? totalPvKwh / (monthsElapsed ?? 1)
+    : 0;
+  const monthlySavings = monthlyAverageKwh * rate;
 
-  const monthlySavings = monthlySelfConsumedKwh * rate;
-
-  // Lifetime: average projection based on today's PV generation over the days
-  // since install (no double-counting with the lifetime counter).
-  const installedDays = daysSinceInstalled(installedAt);
-  const lifetimeProjectedKwh =
-    installedDays && dailyKwh > 0 ? Math.max(0, dailyKwh) * installedDays : 0;
-  const lifetimeFromProjection =
-    lifetimeProjectedKwh > 0 ? lifetimeProjectedKwh * SAVINGS_FACTOR : 0;
-  const lifetimeFromTotalKwh = totalKwh > 0 ? totalKwh * SAVINGS_FACTOR : 0;
-  const lifetimeEstimatedKwh =
-    lifetimeFromProjection > 0 ? lifetimeFromProjection : lifetimeFromTotalKwh;
+  // Lifetime savings: every kWh the plant has produced × the energy rate.
   const lifetimeSavings =
-    lifetimeEstimatedKwh > 0 ? lifetimeEstimatedKwh * rate : lifetimeEarnings;
-  const lifetimeIsEstimated = lifetimeEstimatedKwh > 0;
+    totalPvKwh > 0 ? totalPvKwh * rate : lifetimeEarnings;
+  const lifetimeIsEstimated = totalPvKwh > 0;
 
   const installedLabel = dateOnly(installedAt);
   const hasBattery = reportedBatteryKwh > 0;
@@ -338,19 +275,21 @@ export function EarningsSummary({
     <div className="mt-7 border-t border-white/[0.07] pt-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
         <div className="panel-soft p-4">
-          <p className="text-[11px] text-solar-muted">This month&apos;s estimated savings*</p>
+          <p className="text-[11px] text-solar-muted">Average monthly savings*</p>
           <p className="mt-1.5 text-lg font-bold text-solar-gold tabular-nums">
             {money(monthlySavings, currencyCode)}
           </p>
           <p className="mt-1 text-[10px] leading-relaxed text-solar-muted/70">
-            ~{num(monthlySelfConsumedKwh, 0)} kWh est. this month
+            ~{num(monthlyAverageKwh, 0)} kWh avg / month
           </p>
           <p className="mt-0.5 text-[10px] leading-relaxed text-solar-muted/50">
-            ({num(dailyKwh, 1)} kWh/day × {cycleDays}d + {num(pvKwh, 0)} kWh PV) × {Math.round(SAVINGS_FACTOR * 100)}%
+            {hasMonthlyAverage
+              ? `${num(totalPvKwh, 0)} kWh lifetime PV ÷ ${num(monthsElapsed ?? 0, 1)} months since ${installedLabel}`
+              : "Waiting for lifetime generation data"}
           </p>
           {showSplit ? (
             <p className="mt-0.5 text-[10px] leading-relaxed text-solar-muted/50">
-              {num(solarShareKwh, 1)} kWh solar kept on-site
+              This month: {num(solarShareKwh, 1)} kWh solar kept on-site
               {hasBattery ? ` · ${num(reportedBatteryKwh, 1)} kWh battery discharge` : ""}
               {gridExportKwh > 0 ? ` · ${num(gridExportKwh, 1)} kWh exported` : ""}
               {gridImportKwh > 0 ? ` · ${num(gridImportKwh, 1)} kWh grid import` : ""}
@@ -363,15 +302,13 @@ export function EarningsSummary({
             {money(lifetimeSavings, currencyCode)}
           </p>
           <p className="mt-1 text-[10px] leading-relaxed text-solar-muted/70">
-            {lifetimeIsEstimated ? "~" : ""}
-            {num(lifetimeIsEstimated ? lifetimeEstimatedKwh : totalKwh, 0)} kWh
-            {installedLabel !== "—" ? ` since ${installedLabel}` : ""}
+            {lifetimeIsEstimated
+              ? `${num(totalPvKwh, 0)} kWh lifetime PV${installedLabel !== "—" ? ` since ${installedLabel}` : ""}`
+              : "Reported lifetime earnings"}
           </p>
           {lifetimeIsEstimated ? (
             <p className="mt-0.5 text-[10px] leading-relaxed text-solar-muted/50">
-              {lifetimeFromProjection > 0
-                ? `${num(dailyKwh, 1)} kWh/day × ${installedDays ?? 0}d × ${Math.round(SAVINGS_FACTOR * 100)}%`
-                : `${num(totalKwh, 0)} kWh lifetime PV × ${Math.round(SAVINGS_FACTOR * 100)}%`}
+              {num(totalPvKwh, 0)} kWh lifetime PV × {money(rate, currencyCode)}/kWh
             </p>
           ) : null}
         </div>
@@ -386,12 +323,10 @@ export function EarningsSummary({
         </div> */}
       </div>
       <p className="mt-2.5 text-[10px] leading-relaxed text-solar-muted/60">
-        * Estimates only. This month: today&apos;s PV generation projected over a{" "}
-        {cycleDays}-day billing cycle (anchored to the install date) plus this
-        month&apos;s PV generation, × {Math.round(SAVINGS_FACTOR * 100)}%.
-        Lifetime: today&apos;s PV generation × days since install ×{" "}
-        {Math.round(SAVINGS_FACTOR * 100)}%. Actual savings vary with weather,
-        usage, and grid/battery behavior.
+        * Estimates only. Monthly: lifetime PV generation averaged over the
+        months since installation, × your energy rate. Lifetime: lifetime PV
+        generation × your energy rate. Actual savings vary with weather, usage,
+        and grid/battery behavior.
       </p>
     </div>
   );
