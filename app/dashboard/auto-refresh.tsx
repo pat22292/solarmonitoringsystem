@@ -15,9 +15,10 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
   const [pending, startTransition] = useTransition();
   const [seconds, setSeconds] = useState(INTERVAL_SECONDS);
   const [failed, setFailed] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const refreshingRef = useRef(false);
   const secondsRef = useRef(INTERVAL_SECONDS);
-  const nextRefreshAtRef = useRef<number>(Date.now() + INTERVAL_SECONDS * 1000);
+  const nextRefreshAtRef = useRef<number>(0);
 
   const resetCountdown = useCallback(() => {
     secondsRef.current = INTERVAL_SECONDS;
@@ -57,9 +58,20 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
   }, [resetCountdown, router]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- client-only value to avoid hydration mismatch
+    setMounted(true);
+    if (nextRefreshAtRef.current === 0) {
+      nextRefreshAtRef.current = Date.now() + INTERVAL_SECONDS * 1000;
+    }
+  }, []);
+
+  useEffect(() => {
     if (pending) return;
 
     const syncCountdown = () => {
+      if (nextRefreshAtRef.current === 0) {
+        nextRefreshAtRef.current = Date.now() + INTERVAL_SECONDS * 1000;
+      }
       const remaining = Math.max(0, Math.ceil((nextRefreshAtRef.current - Date.now()) / 1000));
       secondsRef.current = remaining;
       // Only update visible UI state when the tab is visible to avoid background rerenders.
@@ -105,8 +117,8 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
   }, [refresh]);
 
   return (
-    <div className="flex items-center gap-2">
-      <span className="hidden text-xs text-solar-muted sm:inline">
+    <div className="flex shrink-0 items-center gap-2">
+      <span className="hidden text-xs text-solar-muted min-[1440px]:inline">
         {pending
           ? "Updating…"
           : failed
@@ -115,16 +127,18 @@ export function AutoRefresh({ lastUpdated }: { lastUpdated: string }) {
       </span>
       <button
         type="button"
+        data-tour="refresh"
         onClick={refresh}
         disabled={pending}
-        className="pill transition-colors hover:border-solar-gold/40 hover:text-solar-gold disabled:opacity-60"
-        aria-label="Refresh dashboard data"
+        className="pill shrink-0 transition-colors hover:border-solar-gold/40 hover:text-solar-gold disabled:opacity-60"
+        aria-label={pending ? "Refreshing dashboard data" : mounted ? `Refresh dashboard data. Updated ${lastUpdated}` : "Refresh dashboard data"}
+        title={pending ? "Updating…" : mounted ? `Updated ${lastUpdated}` : "Refresh dashboard data"}
       >
         <RefreshIcon className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
-        <span className="hidden sm:inline">Refresh</span>
+        <span>Refresh</span>
       </button>
-      <span className="hidden text-[11px] text-solar-muted/60 md:inline">
-        {lastUpdated}
+      <span className="hidden text-[11px] text-solar-muted/60 min-[1440px]:inline" suppressHydrationWarning>
+        {mounted ? lastUpdated : ""}
       </span>
     </div>
   );

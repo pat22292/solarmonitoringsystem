@@ -62,8 +62,34 @@ function speak(
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
   const synth = window.speechSynthesis;
-  if (synth.speaking && !urgent) return;
-  if (urgent) synth.cancel();
+  // Chrome can leave speechSynthesis paused/stuck after sleep or backgrounding.
+  try {
+    if (synth.paused) synth.resume();
+  } catch {
+    // ignore
+  }
+
+  if (synth.speaking) {
+    if (urgent) {
+      try {
+        synth.cancel();
+      } catch {
+        // ignore
+      }
+    } else {
+      // If it's been stuck "speaking" with no real progress, force-reset.
+      // (Common after sleep/wake.) We detect this by checking pending/paused state.
+      try {
+        if (synth.paused || (!synth.pending && synth.speaking)) {
+          synth.cancel();
+        } else {
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
+  }
 
   const utterance = new SpeechSynthesisUtterance(message);
   const voice = resolveVoice(getAvailableVoices(), pref);
@@ -83,6 +109,12 @@ function speak(
   utterance.onend = onEnd ?? null;
   utterance.onerror = onEnd ?? null;
   synth.speak(utterance);
+  // Some browsers need an explicit resume after speak() post-wake.
+  try {
+    if (synth.paused) synth.resume();
+  } catch {
+    // ignore
+  }
 }
 
 function playChime(
@@ -152,14 +184,17 @@ export function VoiceAlerts({
   timeZone,
   promptAfterLogin = false,
 }: VoiceAlertsProps) {
-  const supported = useSyncExternalStore(
+  const browserSupported = useSyncExternalStore(
     subscribeToBrowserCapability,
     getBrowserCapability,
     getServerCapability,
   );
+  const [mounted, setMounted] = useState(false);
+  const supported = mounted && browserSupported;
   const [enabled, setEnabled] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptDismissed, setPromptDismissed] = useState(false);
+  const [resumePromptOpen, setResumePromptOpen] = useState(false);
   const [conditionsOpen, setConditionsOpen] = useState(false);
   const [customConditions, setCustomConditions] = useState<NotificationCondition[]>([]);
   const [voicePref, setVoicePref] = useState<VoicePreference>({ kind: "auto" });
@@ -173,11 +208,14 @@ export function VoiceAlerts({
     gridPower,
   });
   const audioContextRef = useRef<AudioContext | null>(null);
+  const audioUnlockedRef = useRef(false);
   const lastCustomAnnouncedRef = useRef<Record<string, number>>({});
+  const pendingConditionRef = useRef<{ condition: NotificationCondition; message: string } | null>(null);
   const chimeTimerRef = useRef<number | null>(null);
   const promptEnableRef = useRef<HTMLButtonElement>(null);
   const customConditionsRef = useRef<NotificationCondition[]>([]);
   const voicePrefRef = useRef<VoicePreference>({ kind: "auto" });
+  const runCustomChecksRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     customConditionsRef.current = customConditions;
@@ -188,11 +226,14 @@ export function VoiceAlerts({
   }, [voicePref]);
 
   // Restore the user's voice preference on this device. Audio may remain
-  // blocked until the next user gesture; we unlock on first interaction.
+  // blocked until the next user gesture/browser restart; show a resume prompt.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore persisted client-only state after mount
+    setMounted(true);
     try {
       if (window.localStorage.getItem(VOICE_ENABLED_KEY) === "1") {
         setEnabled(true);
+        setResumePromptOpen(true);
       }
     } catch {
       // ignore
@@ -216,30 +257,74 @@ export function VoiceAlerts({
   }, []);
 
   useEffect(() => {
-    if (!enabled || audioContextRef.current) return;
-    function unlock() {
-      if (audioContextRef.current) return;
+    if (!enabled) {
+      audioUnlockedRef.current = false;
+      pendingConditionRef.current = null;
+      return;
+    }
+
+    function ensureAudioContext() {
+      const existing = audioContextRef.current;
+      if (existing && existing.state !== "closed") return existing;
       const audioWindow = window as Window & { webkitAudioContext?: typeof AudioContext };
       const Ctx = window.AudioContext ?? audioWindow.webkitAudioContext;
-      if (!Ctx) return;
+      if (!Ctx) return null;
       try {
         const ctx = new Ctx();
         audioContextRef.current = ctx;
-        void ctx.resume().catch(() => undefined);
+        return ctx;
+      } catch {
+        return null;
+      }
+    }
+
+    async function unlock(fromGesture = false) {
+      const ctx = ensureAudioContext();
+      if (ctx && ctx.state === "suspended") {
+        try {
+          await ctx.resume();
+        } catch {
+          // ignore
+        }
+      }
+
+      // Recover a stuck speechSynthesis after wake/backgrounding.
+      try {
+        const synth = window.speechSynthesis;
+        if (synth.paused) synth.resume();
       } catch {
         // ignore
       }
-      window.removeEventListener("pointerdown", unlock, true);
-      window.removeEventListener("keydown", unlock, true);
-      window.removeEventListener("touchstart", unlock, true);
+
+      // A user gesture is the reliable way to unlock audio after a browser restart.
+      if (fromGesture) {
+        audioUnlockedRef.current = true;
+        const pending = pendingConditionRef.current;
+        if (pending) {
+          pendingConditionRef.current = null;
+          playChime(audioContextRef.current, "lead", false);
+          // Speak directly in the gesture handler for better browser compatibility.
+          speak(pending.message, false, voicePrefRef.current);
+        } else {
+          // Re-run checks in case a time window just started while locked.
+          runCustomChecksRef.current();
+        }
+      }
     }
-    window.addEventListener("pointerdown", unlock, true);
-    window.addEventListener("keydown", unlock, true);
-    window.addEventListener("touchstart", unlock, true);
+
+    // Try immediately (may only succeed if browser still considers it allowed).
+    void unlock(false);
+
+    const onGesture = () => {
+      void unlock(true);
+    };
+    window.addEventListener("pointerdown", onGesture, true);
+    window.addEventListener("keydown", onGesture, true);
+    window.addEventListener("touchstart", onGesture, true);
     return () => {
-      window.removeEventListener("pointerdown", unlock, true);
-      window.removeEventListener("keydown", unlock, true);
-      window.removeEventListener("touchstart", unlock, true);
+      window.removeEventListener("pointerdown", onGesture, true);
+      window.removeEventListener("keydown", onGesture, true);
+      window.removeEventListener("touchstart", onGesture, true);
     };
   }, [enabled]);
 
@@ -320,14 +405,24 @@ export function VoiceAlerts({
     localHour: number;
     localMinute: number;
   }) => {
-    playChime(audioContextRef.current, "lead", false);
+    const message = renderConditionMessage(condition.message, telemetry);
+
+    // Mark as announced to avoid repeating every 30s while the condition stays true.
+    // If audio is still locked by the browser (common after restart), we keep a pending
+    // alert and speak it on the next user gesture.
     lastCustomAnnouncedRef.current[condition.id] = Date.now();
+
+    if (!audioUnlockedRef.current) {
+      pendingConditionRef.current = { condition, message };
+      return;
+    }
+
+    pendingConditionRef.current = null;
+    playChime(audioContextRef.current, "lead", false);
 
     if (chimeTimerRef.current !== null) {
       window.clearTimeout(chimeTimerRef.current);
     }
-
-    const message = renderConditionMessage(condition.message, telemetry);
 
     chimeTimerRef.current = window.setTimeout(() => {
       chimeTimerRef.current = null;
@@ -339,6 +434,24 @@ export function VoiceAlerts({
     if (!enabled) return;
 
     const runCustomChecks = () => {
+      // If the tab is hidden, avoid speaking (can get stuck) — we'll catch up on visible/focus.
+      if (document.visibilityState === "hidden") return;
+
+      // Recover speech engine after sleep/wake or background throttling.
+      try {
+        const synth = window.speechSynthesis;
+        if (synth.paused) synth.resume();
+      } catch {
+        // ignore
+      }
+      // Recreate/resume audio context if the browser suspended/closed it.
+      try {
+        const ctx = audioContextRef.current;
+        if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+      } catch {
+        // ignore
+      }
+
       const now = new Date();
       const telemetry = {
         generationPower: telemetryRef.current.generationPower,
@@ -360,17 +473,39 @@ export function VoiceAlerts({
         break;
       }
     };
+    runCustomChecksRef.current = runCustomChecks;
 
     const customTimer = window.setInterval(runCustomChecks, CUSTOM_CHECK_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") runCustomChecks();
     };
+    const onFocus = () => runCustomChecks();
+    const onWake = () => {
+      // After sleep/wake some browsers need a nudge.
+      try {
+        const synth = window.speechSynthesis;
+        if (synth.paused) synth.resume();
+        // If it's stuck "speaking" after wake, clear it so new alerts can play.
+        if (synth.speaking && !synth.pending) synth.cancel();
+      } catch {
+        // ignore
+      }
+      runCustomChecks();
+    };
+
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onWake);
+    window.addEventListener("online", onWake);
     runCustomChecks();
 
     return () => {
+      runCustomChecksRef.current = () => {};
       window.clearInterval(customTimer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onWake);
+      window.removeEventListener("online", onWake);
     };
   }, [enabled, announceCustom]);
 
@@ -394,6 +529,8 @@ export function VoiceAlerts({
     // Prime the voice list so the first real warning uses the selected voice.
     window.speechSynthesis.getVoices();
     setEnabled(true);
+    audioUnlockedRef.current = true;
+    pendingConditionRef.current = null;
     try {
       window.localStorage.setItem(VOICE_ENABLED_KEY, "1");
     } catch {
@@ -412,6 +549,8 @@ export function VoiceAlerts({
 
   function disable() {
     setEnabled(false);
+    audioUnlockedRef.current = false;
+    pendingConditionRef.current = null;
     try {
       window.localStorage.setItem(VOICE_ENABLED_KEY, "0");
     } catch {
@@ -470,12 +609,39 @@ export function VoiceAlerts({
     return "auto";
   })();
 
+  async function reactivateAfterRestart() {
+    const audioWindow = window as Window & { webkitAudioContext?: typeof AudioContext };
+    const AudioContextConstructor = window.AudioContext ?? audioWindow.webkitAudioContext;
+    if (AudioContextConstructor) {
+      try {
+        const existing = audioContextRef.current;
+        const ctx = existing && existing.state !== "closed" ? existing : new AudioContextConstructor();
+        audioContextRef.current = ctx;
+        if (ctx.state === "suspended") await ctx.resume();
+      } catch {
+        // ignore
+      }
+    }
+    audioUnlockedRef.current = true;
+    pendingConditionRef.current = null;
+    playChime(audioContextRef.current, "lead", false);
+    if (chimeTimerRef.current !== null) window.clearTimeout(chimeTimerRef.current);
+    chimeTimerRef.current = window.setTimeout(() => {
+      chimeTimerRef.current = null;
+      speak("Voice alerts are active.", false, voicePrefRef.current);
+    }, CHIME_LEAD_MS);
+    setResumePromptOpen(false);
+    // Re-check conditions now that audio is unlocked.
+    runCustomChecksRef.current();
+  }
+
   if (!supported) return null;
 
   return (
     <>
       <button
         type="button"
+        data-tour="voice"
         onClick={enabled ? disable : enable}
         aria-pressed={enabled}
         title={
@@ -483,7 +649,7 @@ export function VoiceAlerts({
             ? "Voice alerts are on. Click to mute."
             : "Turn on calm voice warnings for solar alerts."
         }
-        className={`pill transition-colors ${
+        className={`pill shrink-0 transition-colors ${
           enabled
             ? "border-solar-mint/40 bg-solar-mint/10 text-solar-mint"
             : "hover:border-solar-gold/40 hover:text-solar-gold"
@@ -493,16 +659,17 @@ export function VoiceAlerts({
         <span className="hidden sm:inline">
           {enabled ? "Voice on" : "Enable voice"}
         </span>
+        <span className="sm:hidden">{enabled ? "Voice on" : "Voice"}</span>
       </button>
       <label
-        className="pill inline-flex max-w-[220px] items-center gap-2"
+        className="pill hidden max-w-[240px] items-center gap-2 min-[1440px]:inline-flex"
         title="Choose the voice used for spoken alerts"
       >
-        <span className="hidden text-solar-muted sm:inline">Voice</span>
+        <span className="text-solar-muted">Voice</span>
         <select
           value={selectedVoiceValue}
           onChange={(e) => handleVoiceChange(e.target.value)}
-          className="max-w-[150px] bg-transparent text-white outline-none sm:max-w-[170px] [&_option]:bg-[#081423] [&_option]:text-white"
+          className="max-w-[170px] bg-transparent text-white outline-none [&_option]:bg-[#081423] [&_option]:text-white"
           aria-label="Voice selection"
         >
           <option value="auto">Auto (English)</option>
@@ -526,12 +693,13 @@ export function VoiceAlerts({
 
       <button
         type="button"
+        data-tour="rules"
         onClick={() => setConditionsOpen(true)}
         title="Create custom voice notification conditions"
-        className="pill transition-colors hover:border-solar-cyan/40 hover:text-solar-cyan"
+        className="pill shrink-0 transition-colors hover:border-solar-cyan/40 hover:text-solar-cyan"
       >
-        <span className="hidden sm:inline">Conditions</span>
-        <span className="sm:hidden">Rules</span>
+        <span className="hidden lg:inline">Conditions</span>
+        <span className="lg:hidden">Rules</span>
         {customConditions.length > 0 ? (
           <span className="ml-1 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] text-solar-muted">
             {customConditions.length}
@@ -614,6 +782,58 @@ export function VoiceAlerts({
             <p className="mt-5 text-sm text-solar-muted/70">
               You can change this anytime with the Voice button in the top bar.
             </p>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {resumePromptOpen && enabled && typeof document !== "undefined"
+        ? createPortal(
+            <div className="fixed inset-0 z-[1000] overflow-y-auto bg-[#030912]/75 p-5 backdrop-blur-md">
+              <div className="flex min-h-full items-center justify-center py-6">
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="voice-resume-title"
+                  aria-describedby="voice-resume-desc"
+                  className="panel rise-in relative my-auto w-full max-w-md p-7 text-center sm:p-8"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setResumePromptOpen(false)}
+                    aria-label="Close"
+                    className="absolute top-4 right-4 rounded-full p-2 text-solar-muted transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    <CloseIcon className="h-5 w-5" />
+                  </button>
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-solar-mint/15 text-solar-mint">
+                    <AlertIcon className="h-7 w-7" />
+                  </div>
+                  <h2 id="voice-resume-title" className="mt-5 text-xl font-bold text-white sm:text-2xl">
+                    Resume voice alerts
+                  </h2>
+                  <p id="voice-resume-desc" className="mt-3 text-sm leading-relaxed text-solar-muted">
+                    Voice alerts are turned on, but your browser needs one tap after a refresh/restart before sound can play. Tap below to reactivate.
+                  </p>
+                  <div className="mt-6 flex flex-col gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void reactivateAfterRestart()}
+                      className="primary-button h-12 w-full text-sm"
+                    >
+                      <AlertIcon className="h-5 w-5" />
+                      Reactivate voice alerts
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setResumePromptOpen(false)}
+                      className="pill h-10 w-full justify-center text-sm"
+                    >
+                      Later
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>,

@@ -25,6 +25,8 @@ import { logoutAction } from "./actions";
 import { EarningsSummary, EnergyRateRow } from "./energy-rate";
 import { EnergyFlow } from "./energy-flow";
 import { LogoutButton } from "./logout-button";
+import { NavMenu } from "./nav-menu";
+import { OnboardingModal } from "./onboarding-modal";
 import { VoiceAlerts } from "./voice-alerts";
 
 type Tone = "gold" | "mint" | "cyan" | "violet";
@@ -126,8 +128,8 @@ export function DashboardView({
   return (
     <div className="grid-backdrop min-h-screen">
       <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#060f1a]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="flex w-full items-center gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 xl:px-8 2xl:px-10">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-solar-gold to-solar-amber text-solar-ink shadow-lg">
               <SunIcon className="h-5 w-5" />
             </div>
@@ -135,12 +137,12 @@ export function DashboardView({
               <p className="text-sm leading-tight font-bold tracking-[0.16em] text-white">
                 HELIO
               </p>
-              <p className="truncate text-[11px] text-solar-muted">
+              <p className="hidden max-w-[180px] truncate text-[11px] text-solar-muted sm:block xl:max-w-[320px] 2xl:max-w-[420px]">
                 {station.name || "Solar plant"}
               </p>
             </div>
             <span
-              className={`ml-2 hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${isOnline
+              className={`hidden shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold md:inline-flex ${isOnline
                   ? "border-solar-mint/25 bg-solar-mint/10 text-solar-mint"
                   : "border-red-400/25 bg-red-400/10 text-red-300"
                 }`}
@@ -153,26 +155,22 @@ export function DashboardView({
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <VoiceAlerts
-              batterySoc={batterySoc}
-              batteryPower={batteryPower}
-              generationPower={generation}
-              loadPower={loadPower}
-              gridPower={gridPower}
-              timeZone={process.env.SOLAR_TIME_ZONE ?? "Asia/Manila"}
-              promptAfterLogin={promptVoice}
-            />
-            <AutoRefresh lastUpdated={timeOnly(fetchedAt)} />
-            <div className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs text-solar-muted md:flex">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-solar-gold/15 text-[10px] font-bold text-solar-gold">
-                {account.slice(0, 1).toUpperCase()}
-              </span>
-              {account}
-            </div>
-            <form action={logoutAction}>
-              <LogoutButton />
-            </form>
+          <div className="ml-auto flex min-w-0 items-center justify-end">
+            <NavMenu account={account}>
+              <OnboardingModal promptWelcome={promptVoice} />
+              <VoiceAlerts
+                batterySoc={batterySoc}
+                batteryPower={batteryPower}
+                generationPower={generation}
+                loadPower={loadPower}
+                gridPower={gridPower}
+                timeZone={process.env.SOLAR_TIME_ZONE ?? "Asia/Manila"}
+              />
+              <AutoRefresh lastUpdated={timeOnly(fetchedAt)} />
+              <form action={logoutAction} className="md:contents">
+                <LogoutButton />
+              </form>
+            </NavMenu>
           </div>
         </div>
       </header>
