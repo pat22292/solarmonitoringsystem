@@ -336,7 +336,9 @@ export function VoiceAlerts({
       loadPower,
       gridPower,
     };
-  }, [batterySoc, batteryPower, generationPower, loadPower, gridPower]);
+    // Re-evaluate conditions when fresh telemetry arrives (including background refreshes).
+    if (enabled) runCustomChecksRef.current();
+  }, [batterySoc, batteryPower, generationPower, loadPower, gridPower, enabled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -418,10 +420,22 @@ export function VoiceAlerts({
     }
 
     pendingConditionRef.current = null;
-    playChime(audioContextRef.current, "lead", false);
+
+    // In background tabs, timers/audio can be throttled; speak directly so the
+    // alert is not lost. When visible, keep the gentle chime-then-voice cue.
+    const hidden = document.visibilityState === "hidden";
+    if (!hidden) {
+      playChime(audioContextRef.current, "lead", false);
+    }
 
     if (chimeTimerRef.current !== null) {
       window.clearTimeout(chimeTimerRef.current);
+      chimeTimerRef.current = null;
+    }
+
+    if (hidden) {
+      speak(message, false, voicePrefRef.current);
+      return;
     }
 
     chimeTimerRef.current = window.setTimeout(() => {
@@ -434,9 +448,6 @@ export function VoiceAlerts({
     if (!enabled) return;
 
     const runCustomChecks = () => {
-      // If the tab is hidden, avoid speaking (can get stuck) — we'll catch up on visible/focus.
-      if (document.visibilityState === "hidden") return;
-
       // Recover speech engine after sleep/wake or background throttling.
       try {
         const synth = window.speechSynthesis;
@@ -477,6 +488,8 @@ export function VoiceAlerts({
 
     const customTimer = window.setInterval(runCustomChecks, CUSTOM_CHECK_MS);
     const onVisible = () => {
+      // When returning to the tab, catch up on any conditions that started
+      // while hidden (and nudge speech/audio back to life).
       if (document.visibilityState === "visible") runCustomChecks();
     };
     const onFocus = () => runCustomChecks();
