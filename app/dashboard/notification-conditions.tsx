@@ -5,12 +5,17 @@ import { createPortal } from "react-dom";
 import { CloseIcon } from "@/components/icons";
 import {
   CONDITION_MESSAGE_TOKENS,
+  STARTER_PRESET_META,
   conditionStorageLabel,
+  createPresetCondition,
   defaultCondition,
   deleteCondition,
+  ensurePresetConditions,
   formatConditionSummary,
   loadConditions,
+  renderConditionMessage,
   saveCondition,
+  type ConditionTelemetry,
   type NotificationCondition,
   type CompareOperator,
 } from "@/lib/notification-conditions";
@@ -27,9 +32,16 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onChanged: (conditions: NotificationCondition[]) => void;
+  /** Latest readings, used to preview a message before it is saved. */
+  previewTelemetry?: ConditionTelemetry;
 };
 
-export function NotificationConditionsPanel({ open, onClose, onChanged }: Props) {
+export function NotificationConditionsPanel({
+  open,
+  onClose,
+  onChanged,
+  previewTelemetry,
+}: Props) {
   const [conditions, setConditions] = useState<NotificationCondition[]>([]);
   const [editing, setEditing] = useState<NotificationCondition | null>(null);
   const [loading, setLoading] = useState(false);
@@ -37,8 +49,9 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the dialog's loading indicator when it opens
     setLoading(true);
-    void loadConditions().then((items) => {
+    void ensurePresetConditions().then((items) => {
       if (cancelled) return;
       setConditions(items);
       setLoading(false);
@@ -94,6 +107,7 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
   }
 
   async function handleToggleEnabled(condition: NotificationCondition) {
+    // eslint-disable-next-line react-hooks/purity -- timestamp is written from a click handler, not during render
     const updated = { ...condition, enabled: !condition.enabled, updatedAt: Date.now() };
     await saveCondition(updated);
     const items = await loadConditions();
@@ -159,6 +173,35 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                   >
                     + Add notification
                   </button>
+                </div>
+
+                <div className="mt-4 rounded-xl border border-solar-cyan/15 bg-solar-cyan/[0.04] p-4">
+                  <p className="text-sm font-semibold text-white">
+                    New to voice notifications?
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-solar-muted">
+                    Three starter notifications are added automatically for new users. You can
+                    edit, disable, or delete them anytime — or add another copy below.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {STARTER_PRESET_META.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          const created = createPresetCondition(preset.id);
+                          if (created) setEditing(created);
+                        }}
+                        className="rounded-full border border-solar-cyan/25 bg-solar-cyan/5 px-3 py-1.5 text-xs text-solar-cyan transition-colors hover:border-solar-cyan/50"
+                      >
+                        + {preset.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-4">
+                  <LiveValuesGuide previewTelemetry={previewTelemetry} />
                 </div>
 
                 {loading ? (
@@ -419,14 +462,14 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-solar-muted">Voice message</span>
                           <span className="text-[11px] text-solar-muted/70">
-                            Use placeholders to insert live API values
+                            Tap a + button to insert a live value
                           </span>
                         </div>
                         <textarea
                           value={editing.message}
                           onChange={(e) => setEditing({ ...editing, message: e.target.value })}
                           rows={3}
-                          placeholder="Example: Battery is {batterySoc}% and load is {loadKw} kilowatts."
+                          placeholder="Example: Battery is {batterySoc} and load is {loadKw}."
                           className={`rounded-xl border border-white/10 bg-[#081423] px-3 py-2 text-white outline-none ${
                             isEditingExisting ? "focus:border-solar-cyan/50" : "focus:border-solar-gold/50"
                           }`}
@@ -436,7 +479,7 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                             <button
                               key={item.token}
                               type="button"
-                              title={`${item.description} (${item.token})`}
+                              title={`${item.description}. Spoken as: ${item.example}`}
                               onClick={() =>
                                 setEditing({
                                   ...editing,
@@ -456,9 +499,19 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                           ))}
                         </div>
                         <p className="text-[11px] text-solar-muted/70">
-                          Available: {CONDITION_MESSAGE_TOKENS.map((item) => item.token).join(", ")}
+                          Units are added for you — don&apos;t type % or kilowatts after a live value.
                         </p>
+                        <div className="rounded-lg border border-white/[0.07] bg-black/15 px-3 py-2 text-xs">
+                          <span className="font-semibold text-solar-mint">Preview: </span>
+                          <span className="text-slate-200">
+                            {editing.message.trim() && previewTelemetry
+                              ? renderConditionMessage(editing.message, previewTelemetry)
+                              : editing.message.trim() || "Write a message to see how it will sound."}
+                          </span>
+                        </div>
                       </label>
+
+                      <LiveValuesGuide previewTelemetry={previewTelemetry} />
 
                       <div className="grid gap-4 sm:grid-cols-2">
                         <label className="grid gap-1.5 text-sm">
@@ -512,9 +565,9 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
                         </button>
                       </div>
                       <p className="text-[11px] text-solar-muted/70">
-                        Tip: set PV &gt; 2.5, Battery &lt; 100, Time 10:00–14:00, and a message like
-                        &quot;Don&apos;t open heavy loads yet because the battery is not full yet.&quot;
-                        The notification will only play during that time window.
+                        Tip: set Battery &lt; 25 and write &quot;Battery has reached {'{batterySoc}'} and
+                        load is {'{loadKw}'}.&quot; Helio will say the current battery percent and load
+                        in kilowatts — no need to type the units.
                       </p>
                     </div>
                   </div>
@@ -525,6 +578,58 @@ export function NotificationConditionsPanel({ open, onClose, onChanged }: Props)
           )
         : null}
     </>
+  );
+}
+
+const GUIDE_EXAMPLE_MESSAGE =
+  "Battery is {batterySoc} and {batteryStatus}. Load is {loadKw}, PV is {pvKw}, grid is {gridStatus} at {time}.";
+
+function LiveValuesGuide({ previewTelemetry }: { previewTelemetry?: ConditionTelemetry }) {
+  return (
+    <details className="panel-soft border border-white/[0.07] bg-black/10 p-3">
+      <summary className="cursor-pointer list-none text-sm font-semibold text-solar-cyan [&::-webkit-details-marker]:hidden">
+        <span className="mr-2 rounded-full bg-solar-cyan/15 px-2 py-0.5 text-[11px]">?</span>
+        How do the + buttons work? (live values)
+      </summary>
+      <div className="mt-3 space-y-3 text-xs leading-relaxed text-solar-muted">
+        <p>
+          Tap a <span className="font-semibold text-white">+ button</span> to insert a live value
+          into your message. When the alert plays, Helio replaces it with the latest reading and
+          adds the unit (percent or kilowatts) for you — just write the words around it.
+        </p>
+        <div className="grid gap-1.5 sm:grid-cols-2">
+          {CONDITION_MESSAGE_TOKENS.map((item) => (
+            <div
+              key={item.token}
+              className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5"
+            >
+              <div className="min-w-0">
+                <p className="font-semibold text-slate-200">+ {item.label}</p>
+                <p className="truncate text-[10px] text-solar-muted/80">{item.description}</p>
+              </div>
+              <span className="shrink-0 rounded bg-solar-mint/10 px-2 py-0.5 text-[10px] text-solar-mint">
+                {item.example}
+              </span>
+            </div>
+          ))}
+        </div>
+        {previewTelemetry ? (
+          <div className="rounded-lg border border-solar-mint/15 bg-solar-mint/[0.04] px-3 py-2">
+            <p className="text-[10px] font-semibold tracking-wide text-solar-mint uppercase">
+              Example using your current data
+            </p>
+            <p className="mt-1 text-slate-200">
+              {renderConditionMessage(GUIDE_EXAMPLE_MESSAGE, previewTelemetry)}
+            </p>
+          </div>
+        ) : null}
+        <p className="text-[11px] text-solar-muted/80">
+          Battery kW and Grid kW are the size of the power flow; Battery status and Grid status tell
+          you the direction. Time follows this device&apos;s clock. All values use the latest
+          dashboard refresh.
+        </p>
+      </div>
+    </details>
   );
 }
 

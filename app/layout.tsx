@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Helio · Solar Monitoring",
+  title: "Helio · Watch your sun",
   description:
-    "Live solar generation, battery, load and grid telemetry from your Siseli solar station.",
+    "Watch your sun with live solar generation, battery, load and grid telemetry from your Siseli solar station.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

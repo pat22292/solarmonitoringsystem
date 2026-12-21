@@ -53,6 +53,14 @@ const DB_NAME = "helio-notifications";
 const DB_VERSION = 1;
 const STORE = "conditions";
 const LS_KEY = "helio-notification-conditions";
+const PRESET_SEEDED_KEY = "helio-notification-presets-seeded";
+
+/** Ready-made notifications given to first-time users. */
+export const STARTER_PRESET_META = [
+  { id: "preset-battery-capacity", name: "Battery capacity update" },
+  { id: "preset-load-consumption", name: "Latest load consumption" },
+  { id: "preset-battery-25", name: "Battery reaches 25%" },
+] as const;
 
 function hasIndexedDb(): boolean {
   return typeof window !== "undefined" && typeof window.indexedDB !== "undefined";
@@ -206,6 +214,128 @@ export function defaultCondition(): NotificationCondition {
   };
 }
 
+/**
+ * Examples that teach the live-value placeholders by using them in real alerts.
+ * They are copied (never reused) so editing one never changes a preset template.
+ */
+const STARTER_PRESET_TEMPLATES: NotificationCondition[] = [
+  {
+    id: "preset-battery-capacity",
+    name: "Battery capacity update",
+    enabled: true,
+    pv: { enabled: false, operator: ">", value: 0 },
+    batterySoc: { enabled: true, operator: "<", value: 100 },
+    load: { enabled: false, operator: ">", value: 0 },
+    grid: { enabled: false, operator: ">", value: 0 },
+    time: { enabled: true, start: "07:00", end: "19:00" },
+    message:
+      "Battery capacity is at {batterySoc}. Solar harvest is {pvKw} right now.",
+    cooldownMinutes: 720,
+    createdAt: 1,
+    updatedAt: 1,
+  },
+  {
+    id: "preset-load-consumption",
+    name: "Latest load consumption",
+    enabled: true,
+    pv: { enabled: false, operator: ">", value: 0 },
+    batterySoc: { enabled: false, operator: "<", value: 100 },
+    load: { enabled: true, operator: ">", value: 0.1 },
+    grid: { enabled: false, operator: ">", value: 0 },
+    time: { enabled: true, start: "07:00", end: "22:00" },
+    message:
+      "Latest load consumption is {loadKw}. The battery is at {batterySoc} and is {batteryStatus}. Solar harvest is {pvKw}.",
+    cooldownMinutes: 240,
+    createdAt: 2,
+    updatedAt: 2,
+  },
+  {
+    id: "preset-battery-25",
+    name: "Battery reaches 25%",
+    enabled: true,
+    pv: { enabled: false, operator: ">", value: 0 },
+    batterySoc: { enabled: true, operator: "<", value: 25 },
+    load: { enabled: false, operator: ">", value: 0 },
+    grid: { enabled: false, operator: ">", value: 0 },
+    time: { enabled: false, start: "00:00", end: "23:59" },
+    message:
+      "Battery has reached {batterySoc} and is {batteryStatus}. The grid is {gridStatus}. Please avoid heavy loads until solar harvest recovers.",
+    cooldownMinutes: 30,
+    createdAt: 3,
+    updatedAt: 3,
+  },
+];
+
+function clonePreset(template: NotificationCondition, id = template.id): NotificationCondition {
+  const now = Date.now();
+  return {
+    ...template,
+    id,
+    pv: { ...template.pv },
+    batterySoc: { ...template.batterySoc },
+    load: { ...template.load },
+    grid: { ...template.grid },
+    time: { ...template.time },
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/** Create a fresh, editable notification from one of the starter presets. */
+export function createPresetCondition(presetId: string): NotificationCondition | null {
+  const template = STARTER_PRESET_TEMPLATES.find((item) => item.id === presetId);
+  if (!template) return null;
+  return clonePreset(template, createConditionId());
+}
+
+let presetInit: Promise<NotificationCondition[]> | null = null;
+
+/**
+ * Seed the starter presets once, only for users who have no saved conditions.
+ * Deleting every condition afterwards is respected: presets are not re-added.
+ */
+export function ensurePresetConditions(): Promise<NotificationCondition[]> {
+  if (typeof window === "undefined") return Promise.resolve([]);
+  if (!presetInit) {
+    presetInit = (async () => {
+      const existing = await loadConditions();
+      let alreadySeeded = false;
+      try {
+        alreadySeeded = window.localStorage.getItem(PRESET_SEEDED_KEY) === "1";
+      } catch {
+        // ignore
+      }
+      if (existing.length > 0 || alreadySeeded) {
+        // Existing users have already chosen their own alerts; don't seed later.
+        try {
+          window.localStorage.setItem(PRESET_SEEDED_KEY, "1");
+        } catch {
+          // ignore
+        }
+        return existing;
+      }
+
+      const now = Date.now();
+      const starters = STARTER_PRESET_TEMPLATES.map((template, index) => ({
+        ...clonePreset(template),
+        createdAt: now + index,
+        updatedAt: now + index,
+      }));
+      await saveAllConditions(starters);
+      try {
+        window.localStorage.setItem(PRESET_SEEDED_KEY, "1");
+      } catch {
+        // ignore
+      }
+      return await loadConditions();
+    })().catch((error) => {
+      presetInit = null;
+      throw error;
+    });
+  }
+  return presetInit;
+}
+
 function compareNumber(actual: number, operator: CompareOperator, target: number): boolean {
   switch (operator) {
     case "=":
@@ -337,6 +467,105 @@ function formatTemplateNumber(value: number, digits = 1): string {
   return fixed.replace(/\.0+$|(?<=\.\d*[1-9])0+$/, "").replace(/\.$/, "");
 }
 
+export type ConditionMessageToken = {
+  token: string;
+  label: string;
+  description: string;
+  /** Spoken unit appended automatically after the live value. */
+  unit?: string;
+  /** Example of the spoken value, shown in the in-app tutorial. */
+  example: string;
+};
+
+/** Live values users can insert into a notification message. */
+export const CONDITION_MESSAGE_TOKENS: ConditionMessageToken[] = [
+  {
+    token: "{pvKw}",
+    label: "PV kW",
+    description: "Current solar generation",
+    unit: "kilowatts",
+    example: "4.2 kilowatts",
+  },
+  {
+    token: "{batterySoc}",
+    label: "Battery %",
+    description: "Battery capacity / state of charge",
+    unit: "percent",
+    example: "78 percent",
+  },
+  {
+    token: "{batteryPowerKw}",
+    label: "Battery kW",
+    description: "Battery charge / discharge power",
+    unit: "kilowatts",
+    example: "1.5 kilowatts",
+  },
+  {
+    token: "{batteryStatus}",
+    label: "Battery status",
+    description: "Whether the battery is charging or discharging",
+    example: "discharging",
+  },
+  {
+    token: "{loadKw}",
+    label: "Load kW",
+    description: "Latest home load consumption",
+    unit: "kilowatts",
+    example: "1.3 kilowatts",
+  },
+  {
+    token: "{gridKw}",
+    label: "Grid kW",
+    description: "Grid import / export power",
+    unit: "kilowatts",
+    example: "0.8 kilowatts",
+  },
+  {
+    token: "{gridStatus}",
+    label: "Grid status",
+    description: "Whether the grid is importing or exporting",
+    example: "importing from grid",
+  },
+  {
+    token: "{time}",
+    label: "Time",
+    description: "Current time on this device (24-hour)",
+    example: "14:35",
+  },
+];
+
+/** Tokens from older saved messages, kept working without extra typing. */
+const TOKEN_ALIASES: Record<string, string> = {
+  "{pv}": "{pvKw}",
+  "{batteryPercent}": "{batterySoc}",
+  "{batteryPower}": "{batteryPowerKw}",
+  "{loadPowerKw}": "{loadKw}",
+  "{load}": "{loadKw}",
+  "{gridPowerKw}": "{gridKw}",
+  "{grid}": "{gridKw}",
+};
+
+/**
+ * Units are spoken for the user, so remove any unit they typed next to a token
+ * in an older message. Otherwise "Battery is {batterySoc}%" would become
+ * "Battery is 78 percent%".
+ */
+function stripTypedUnits(template: string): string {
+  let out = template;
+  const unitTokens = [
+    ...CONDITION_MESSAGE_TOKENS.filter((item) => item.unit).map((item) => item.token),
+    ...Object.keys(TOKEN_ALIASES),
+  ];
+  for (const token of unitTokens) {
+    const escaped = token.replace(/[{}]/g, "\\$&");
+    out = out.replace(
+      new RegExp(`${escaped}\\s*(?:%|percent\\b|kilowatts?\\b|kw\\b)`, "gi"),
+      token,
+    );
+  }
+  return out;
+}
+
 export function renderConditionMessage(
   template: string,
   telemetry: ConditionTelemetry,
@@ -350,38 +579,34 @@ export function renderConditionMessage(
         ? "exporting to grid"
         : "not using grid";
 
-  const replacements: Record<string, string> = {
+  const rawValues: Record<string, string> = {
     "{pvKw}": formatTemplateNumber(telemetry.generationPower, 2),
-    "{pv}": formatTemplateNumber(telemetry.generationPower, 2),
     "{batterySoc}": formatTemplateNumber(telemetry.batterySoc, 0),
-    "{batteryPercent}": formatTemplateNumber(telemetry.batterySoc, 0),
     "{batteryPowerKw}": formatTemplateNumber(batteryAbs, 2),
-    "{batteryPower}": formatTemplateNumber(batteryAbs, 2),
-    "{batteryStatus}": telemetry.batteryPower > 0.05 ? "discharging" : telemetry.batteryPower < -0.05 ? "charging" : "idle",
+    "{batteryStatus}":
+      telemetry.batteryPower > 0.05
+        ? "discharging"
+        : telemetry.batteryPower < -0.05
+          ? "charging"
+          : "idle",
     "{loadKw}": formatTemplateNumber(telemetry.loadPower, 2),
-    "{loadPowerKw}": formatTemplateNumber(telemetry.loadPower, 2),
-    "{load}": formatTemplateNumber(telemetry.loadPower, 2),
     "{gridKw}": formatTemplateNumber(gridAbs, 2),
-    "{gridPowerKw}": formatTemplateNumber(gridAbs, 2),
-    "{grid}": formatTemplateNumber(gridAbs, 2),
     "{gridStatus}": gridStatus,
     "{time}": `${String(telemetry.localHour).padStart(2, "0")}:${String(telemetry.localMinute).padStart(2, "0")}`,
   };
 
-  let out = template;
+  // Add the unit here so nobody has to type "%" or "kilowatts" after a token.
+  const replacements: Record<string, string> = { ...rawValues };
+  for (const item of CONDITION_MESSAGE_TOKENS) {
+    if (item.unit) replacements[item.token] = `${rawValues[item.token]} ${item.unit}`;
+  }
+  for (const [alias, canonical] of Object.entries(TOKEN_ALIASES)) {
+    replacements[alias] = replacements[canonical];
+  }
+
+  let out = stripTypedUnits(template);
   for (const [token, value] of Object.entries(replacements)) {
     out = out.split(token).join(value);
   }
   return out;
 }
-
-export const CONDITION_MESSAGE_TOKENS: Array<{ token: string; label: string; description: string }> = [
-  { token: "{pvKw}", label: "PV kW", description: "Current solar generation (kW)" },
-  { token: "{batterySoc}", label: "Battery %", description: "Battery state of charge (%)" },
-  { token: "{batteryPowerKw}", label: "Battery kW", description: "Battery power magnitude (kW)" },
-  { token: "{batteryStatus}", label: "Battery status", description: "charging / discharging / idle" },
-  { token: "{loadKw}", label: "Load kW", description: "Home load consumption (kW)" },
-  { token: "{gridKw}", label: "Grid kW", description: "Grid power magnitude (kW)" },
-  { token: "{gridStatus}", label: "Grid status", description: "importing / exporting / not using grid" },
-  { token: "{time}", label: "Time", description: "Current device time (HH:MM)" },
-];

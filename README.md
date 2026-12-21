@@ -1,6 +1,6 @@
-# Helio — Solar Monitoring Web App
+# Helio — Watch your sun
 
-A Next.js 16 dashboard for the Siseli / Solis cloud API. It signs in with the
+A Next.js 16 solar monitoring web app for the Siseli / Solis cloud API. It signs in with the
 documented open-API signature flow, stores the session in an httpOnly cookie,
 and renders live station, device, and telemetry data in a Deye-style interface.
 
@@ -22,6 +22,12 @@ and renders live station, device, and telemetry data in a Deye-style interface.
   3 PM urgent check
   - Battery-discharge warnings stay quiet overnight when PV is zero and resume
     at 7 AM local time
+- Custom voice notifications with live values: new users get three starter
+  presets (battery capacity, latest load consumption, and battery at 25%), and
+  the Conditions panel/tour explains the `+ PV kW`, `+ Battery %`,
+  `+ Battery kW`, `+ Battery status`, `+ Load kW`, `+ Grid kW`, `+ Grid status`,
+  and `+ Time` buttons. Units ("percent", "kilowatts") are spoken
+  automatically, so they should not be typed after a live value.
 - Generation overview, energy-flow diagram with a fullscreen focus mode, live
   metric cards, generation summary, inverter status, and a raw telemetry table
 - Current month and lifetime savings calculated from energy and an editable rate
@@ -77,8 +83,26 @@ Settings are in `.env.local` (ignored by git). A template is provided at
 | `SOLAR_APP_SECRET_ENCRYPTED` | Encrypted application secret from the API document |
 | `SOLAR_TIME_ZONE` | Header time zone, defaults to `Asia/Manila` |
 | `SESSION_SECRET` | Secret used to sign the local session cookie |
+| `NEXT_PUBLIC_ADSENSE_CLIENT_ID` | Optional AdSense publisher ID (`ca-pub-…`) |
+| `NEXT_PUBLIC_ADSENSE_DASHBOARD_SLOT` | Optional ad slot ID for the dashboard |
+| `NEXT_PUBLIC_ADSENSE_LEGACY_SLOT` | Optional ad slot ID for the legacy tablet |
 
 > Generate a fresh random `SESSION_SECRET` before deploying.
+
+## Google AdSense (optional)
+
+Ad support is wired but inactive by default. To enable it:
+
+1. Copy the AdSense variables from `.env.example` into `.env.local` and fill in
+   the publisher ID and one slot ID per surface (dashboard, legacy tablet).
+2. Replace the commented example in `public/ads.txt` with your real line, e.g.
+   `google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0`.
+3. Rebuild (`npm run build`) — `NEXT_PUBLIC_` values are inlined at build time.
+
+The loader (`next/script`) and the responsive ad units render nothing while the
+publisher ID or slot ID is missing. Ads are prepared for the signed-in dashboard
+and the legacy tablet dashboard only; the login page stays ad-free. Add your own
+consent/privacy flow before serving visitors in regions that require consent.
 
 ## Scripts
 

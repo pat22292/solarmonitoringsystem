@@ -11,7 +11,7 @@ const DONE_KEY = "helio-onboarded";
 
 type Step = {
   target: string; // data-tour selector value; "center" for no target
-  icon: "welcome" | "voice" | "rules" | "refresh";
+  icon: "welcome" | "voice" | "rules" | "values" | "refresh";
   title: Record<Lang, string>;
   body: Record<Lang, string>;
   tip?: Record<Lang, string>;
@@ -49,12 +49,25 @@ const STEPS: Step[] = [
     icon: "rules",
     title: { en: "Custom rules (Conditions)", tl: "Sariling rules (Conditions)" },
     body: {
-      en: "Tap Rules to create your own alert conditions. You can set when Helio should notify you (for example: when battery is low) and write the message it will speak.",
-      tl: "I-tap ang Rules para gumawa ng sarili mong alert conditions. Maaari mong itakda kung kailan ka aabisuhan ng Helio (halimbawa: kapag mababa ang baterya) at isulat ang mensaheng sasabihin nito.",
+      en: "Tap Rules to create your own alert conditions. Set when Helio should notify you (for example: battery below 25%), then write the message it will speak. Three ready-made examples are already included for new users.",
+      tl: "I-tap ang Rules para gumawa ng sarili mong alert conditions. Itakda kung kailan ka aabisuhan ng Helio (halimbawa: mas mababa sa 25% ang baterya), pagkatapos isulat ang mensaheng sasabihin nito. May tatlong halimbawa nang kasama para sa mga bagong user.",
     },
     tip: {
-      en: "Example: “If battery is below 20%, say ‘Battery is low.’”",
-      tl: "Halimbawa: “Kapag mas mababa sa 20% ang baterya, sabihin ‘Mababa na ang baterya.’”",
+      en: "Example: “If battery is below 25%, say ‘Battery is low.’” You can edit or delete the starter notifications.",
+      tl: "Halimbawa: “Kapag mas mababa sa 25% ang baterya, sabihin ‘Mababa na ang baterya.’” Puwede mong i-edit o burahin ang mga halimbawang notification.",
+    },
+  },
+  {
+    target: "rules",
+    icon: "values",
+    title: { en: "Live values in your message", tl: "Mga live value sa mensahe" },
+    body: {
+      en: "Inside the message box, tap the + buttons (PV kW, Battery %, Battery kW, Battery status, Load kW, Grid kW, Grid status, Time). Helio fills in the latest reading when the alert plays and adds percent or kilowatts automatically, so you don't type them.",
+      tl: "Sa loob ng message box, i-tap ang mga + button (PV kW, Battery %, Battery kW, Battery status, Load kW, Grid kW, Grid status, Time). Pupunan ng Helio ang pinakabagong reading kapag nag-play ang alert at idaragdag na ang percent o kilowatts, kaya hindi mo na ito itutype.",
+    },
+    tip: {
+      en: "Type: “Battery is {batterySoc} and load is {loadKw}.” It plays as “Battery is 78 percent and load is 1.3 kilowatts.”",
+      tl: "I-type: “Battery is {batterySoc} and load is {loadKw}.” Sasabihin itong “Battery is 78 percent and load is 1.3 kilowatts.”",
     },
   },
   {
@@ -529,6 +542,32 @@ function StepIllustration({ step, lang }: { step: Step["icon"]; lang: Lang }) {
               </p>
             </div>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "values") {
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-1.5">
+          {["PV kW", "Battery %", "Battery kW", "Battery status", "Load kW", "Grid kW", "Grid status", "Time"].map((label) => (
+            <span key={label} className="rounded-full border border-solar-cyan/30 bg-solar-cyan/10 px-2 py-0.5 text-[10px] font-semibold text-solar-cyan">
+              + {label}
+            </span>
+          ))}
+        </div>
+        <div className="rounded-lg border border-white/[0.06] bg-white/[0.03] p-3 text-[11px]">
+          <p className="text-solar-muted">{lang === "tl" ? "Mensahe" : "Message"}</p>
+          <p className="mt-0.5 text-slate-200">Battery is {'{batterySoc}'} and load is {'{loadKw}'}.</p>
+          <p className="mt-2 border-t border-white/[0.06] pt-2 text-solar-mint">
+            {lang === "tl" ? "Sinasabi:" : "Plays as:"} Battery is 78 percent and load is 1.3 kilowatts.
+          </p>
+          <p className="mt-1 text-[10px] text-solar-muted">
+            {lang === "tl"
+              ? "Awtomatikong idinagdag ang percent at kilowatts."
+              : "Percent and kilowatts are added for you."}
+          </p>
         </div>
       </div>
     );

@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { adsenseClientId, adsenseScriptSrc, adsenseSlot } from "@/lib/adsense";
 
 function esc(value: string): string {
   return String(value)
@@ -29,7 +30,30 @@ function assetQuery(file: string): string {
   }
 }
 
+function legacyAdEnabled(): boolean {
+  return !!adsenseClientId() && !!adsenseSlot("legacy");
+}
+
+/** Ad markup for the tablet dashboard; empty until AdSense is configured. */
+function legacyAdUnit(): string[] {
+  const client = adsenseClientId();
+  const slot = adsenseSlot("legacy");
+  if (!client || !slot) return [];
+  return [
+    '<section class="panel legacy-ad">',
+    '<p class="subtitle">Advertisement</p>',
+    '<ins class="adsbygoogle" style="display:block" data-ad-client="' +
+      esc(client) +
+      '" data-ad-slot="' +
+      esc(slot) +
+      '" data-ad-format="auto" data-full-width-responsive="true"></ins>',
+    "<script>(window.adsbygoogle=window.adsbygoogle||[]).push({});</script>",
+    "</section>",
+  ];
+}
+
 function shell(title: string, page: "login" | "dashboard", body: string): string {
+  const adSrc = page === "dashboard" && legacyAdEnabled() ? adsenseScriptSrc() : null;
   return [
     "<!doctype html>",
     '<html lang="en">',
@@ -38,6 +62,9 @@ function shell(title: string, page: "login" | "dashboard", body: string): string
     '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">',
     "<title>" + esc(title) + "</title>",
     '<link rel="stylesheet" href="/legacy/legacy.css' + assetQuery("legacy.css") + '">',
+    ...(adSrc
+      ? ['<script async src="' + esc(adSrc) + '" crossorigin="anonymous"></script>']
+      : []),
     "</head>",
     '<body data-page="' + page + '">',
     body,
@@ -200,7 +227,8 @@ export function legacyDashboardPage(account: string): string {
       '<input id="ruleTimeVal" type="time" value="12:00">',
       '</div>',
       '<label class="field-label" for="ruleMessage">Voice message</label>',
-      '<input id="ruleMessage" type="text" placeholder="Do not open heavy loads yet...">',
+      '<input id="ruleMessage" type="text" placeholder="Battery is {batterySoc} and load is {loadKw}.">',
+      '<p class="note">Live values: {pvKw} solar kW, {batterySoc} battery %, {batteryPowerKw} battery kW, {batteryStatus}, {loadKw} load kW, {gridKw} grid kW, {gridStatus}, {time}. Percent and kilowatts are added automatically.</p>',
       '<label class="field-label" for="ruleCooldown">Cooldown minutes</label>',
       '<input id="ruleCooldown" type="number" min="1" step="1" value="10">',
       '<div class="button-row"><button id="ruleSaveBtn" type="button">Save condition</button><button id="ruleCancelBtn" type="button" class="secondary">Cancel</button></div>',
@@ -212,6 +240,8 @@ export function legacyDashboardPage(account: string): string {
       "<h2>Telemetry</h2>",
       '<table class="telemetry"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody id="telemetryBody"><tr><td colspan="2" class="muted">Loading...</td></tr></tbody></table>',
       "</section>",
+
+      ...legacyAdUnit(),
 
       '<div class="footer">',
       '<span id="updated">Waiting for data...</span>',

@@ -260,6 +260,15 @@ input[type="range"] {
   margin-bottom: 14px;
 }
 
+.legacy-ad {
+  min-height: 90px;
+  overflow: hidden;
+}
+
+.legacy-ad .subtitle {
+  margin: 0 0 8px;
+}
+
 .status-list {
   font-size: 14px;
 }

@@ -10,9 +10,10 @@ import {
 import { createPortal } from "react-dom";
 import { AlertIcon, CloseIcon } from "@/components/icons";
 import {
-  loadConditions,
+  ensurePresetConditions,
   matchesCondition,
   renderConditionMessage,
+  type ConditionTelemetry,
   type NotificationCondition,
 } from "@/lib/notification-conditions";
 import {
@@ -342,7 +343,7 @@ export function VoiceAlerts({
 
   useEffect(() => {
     let cancelled = false;
-    void loadConditions().then((items) => {
+    void ensurePresetConditions().then((items) => {
       if (!cancelled) {
         setCustomConditions(items);
         customConditionsRef.current = items;
@@ -650,6 +651,17 @@ export function VoiceAlerts({
 
   if (!supported) return null;
 
+  const now = new Date();
+  const previewTelemetry: ConditionTelemetry = {
+    batterySoc,
+    batteryPower,
+    generationPower,
+    loadPower,
+    gridPower,
+    localHour: now.getHours(),
+    localMinute: now.getMinutes(),
+  };
+
   return (
     <>
       <button
@@ -723,6 +735,7 @@ export function VoiceAlerts({
       <NotificationConditionsPanel
         open={conditionsOpen}
         onClose={() => setConditionsOpen(false)}
+        previewTelemetry={previewTelemetry}
         onChanged={(items) => {
           setCustomConditions(items);
           customConditionsRef.current = items;

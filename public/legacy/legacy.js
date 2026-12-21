@@ -373,6 +373,41 @@
     if (operator === ">") return actual > target;
     return false;
   }
+  function templateNumber(value, digits) {
+    if (!isFinite(value)) value = 0;
+    var fixed = Number(value).toFixed(digits);
+    return fixed.replace(/\.0+$/, "").replace(/(\.\d*[1-9])0+$/, "$1").replace(/\.$/, "");
+  }
+  // Keep presets and dashboard-created alerts readable on the tablet too.
+  // Units are spoken automatically, just like in the main dashboard.
+  function renderCustomMessage(template, metrics, hour, minute) {
+    if (!template) return "";
+    var m = metrics || {};
+    var battery = Number(m.batteryPower) || 0;
+    var grid = Number(m.gridPower) || 0;
+    var pv = templateNumber(m.generationPower, 2) + " kilowatts";
+    var soc = templateNumber(m.batterySoc, 0) + " percent";
+    var batteryKw = templateNumber(Math.abs(battery), 2) + " kilowatts";
+    var load = templateNumber(m.loadPower, 2) + " kilowatts";
+    var gridKw = templateNumber(Math.abs(grid), 2) + " kilowatts";
+    var values = {
+      pvKw: pv, pv: pv,
+      batterySoc: soc, batteryPercent: soc,
+      batteryPowerKw: batteryKw, batteryPower: batteryKw,
+      batteryStatus: battery > 0.05 ? "discharging" : battery < -0.05 ? "charging" : "idle",
+      loadKw: load, loadPowerKw: load, load: load,
+      gridKw: gridKw, gridPowerKw: gridKw, grid: gridKw,
+      gridStatus: grid > 0.05 ? "importing from grid" : grid < -0.05 ? "exporting to grid" : "not using grid",
+      time: ("0" + Number(hour)).slice(-2) + ":" + ("0" + Number(minute)).slice(-2)
+    };
+    // Older messages may already include a unit next to the token.
+    var cleaned = String(template).replace(/\{([a-zA-Z]+)\}\s*(%|percent\b|kilowatts?\b|kw\b)/gi, function (match, key) {
+      return "{" + key + "}";
+    });
+    return cleaned.replace(/\{([a-zA-Z]+)\}/g, function (match, key) {
+      return typeof values[key] === "string" ? values[key] : match;
+    });
+  }
   function parseTimeMinutes(v) {
     if (!v || v.indexOf(":") === -1) return null;
     var parts = v.split(":");
@@ -394,7 +429,16 @@
     if (rule.pv && rule.pv.enabled) { hasAny = true; if (!compareNumber(data.metrics.generationPower, rule.pv.operator, Number(rule.pv.value))) return false; }
     if (rule.batterySoc && rule.batterySoc.enabled) { hasAny = true; if (!compareNumber(data.metrics.batterySoc, rule.batterySoc.operator, Number(rule.batterySoc.value))) return false; }
     if (rule.load && rule.load.enabled) { hasAny = true; if (!compareNumber(data.metrics.loadPower, rule.load.operator, Number(rule.load.value))) return false; }
-    if (rule.time && rule.time.enabled) { hasAny = true; if (!compareTime(data.localHour, data.localMinute, rule.time.operator, rule.time.value)) return false; }
+    if (rule.time && rule.time.enabled) {
+      hasAny = true;
+      var start = parseTimeMinutes(rule.time.start);
+      var end = parseTimeMinutes(rule.time.end);
+      if (start !== null && end !== null) {
+        var nowMinutes = Number(data.localHour) * 60 + Number(data.localMinute);
+        if (start <= end) { if (nowMinutes < start || nowMinutes > end) return false; }
+        else if (nowMinutes < start && nowMinutes > end) return false;
+      } else if (!compareTime(data.localHour, data.localMinute, rule.time.operator, rule.time.value)) return false;
+    }
     return hasAny;
   }
   function ruleSummary(rule) {
@@ -468,7 +512,11 @@
       if (!matchesCustomRule(rule, data)) continue;
       var id = "custom:" + rule.id;
       var cooldown = Math.max(1, Number(rule.cooldownMinutes) || 10) * 60000;
-      if (canAnnounce(id, cooldown)) { announce({ id: id, message: rule.message, urgent: false }, false); return; }
+      if (canAnnounce(id, cooldown)) {
+        var message = renderCustomMessage(rule.message, data.metrics, data.localHour, data.localMinute);
+        announce({ id: id, message: message, urgent: false }, false);
+        return;
+      }
     }
   }
   function runChecks(data) {

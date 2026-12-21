@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AdSenseLoader, AdSlot } from "@/components/adsense";
 import {
   BatteryIcon,
   BoltIcon,
@@ -125,8 +126,23 @@ export function DashboardView({
   const isOnline = device.isOnline ?? device.state === 0;
   const workingState = fieldDisplay(state, "workingState", "Unknown");
 
+  // Curated highlights from the raw inverter telemetry. These fill the space
+  // under the generation totals with the readings worth watching day to day.
+  const liveSignals = [
+    { label: "PV1 power", value: fieldDisplay(state, "pv1Power", ""), unit: fieldUnit(state, "pv1Power") || "kW" },
+    { label: "PV2 power", value: fieldDisplay(state, "pv2Power", ""), unit: fieldUnit(state, "pv2Power") || "kW" },
+    { label: "Battery voltage", value: fieldDisplay(state, "batteryVoltage", ""), unit: fieldUnit(state, "batteryVoltage") || "V" },
+    { label: "Charge current", value: fieldDisplay(state, "batteryChargeCurrent", ""), unit: fieldUnit(state, "batteryChargeCurrent") || "A" },
+    { label: "Discharge current", value: fieldDisplay(state, "batteryDischargeCurrent", ""), unit: fieldUnit(state, "batteryDischargeCurrent") || "A" },
+    { label: "Inverter temp", value: fieldDisplay(state, "temperature", ""), unit: fieldUnit(state, "temperature") || "°C" },
+    { label: "AC frequency", value: fieldDisplay(state, "acFrequency", ""), unit: fieldUnit(state, "acFrequency") || "Hz" },
+    { label: "Charging stage", value: fieldDisplay(state, "chargeStep", ""), unit: "" },
+    { label: "Grid status", value: fieldDisplay(state, "mainsStatus", ""), unit: "" },
+  ].filter((item) => item.value && item.value !== "—" && item.value !== "Null");
+
   return (
     <div className="grid-backdrop min-h-screen">
+      <AdSenseLoader />
       <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#060f1a]/85 backdrop-blur-xl">
         <div className="flex w-full items-center gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 xl:px-8 2xl:px-10">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -137,7 +153,13 @@ export function DashboardView({
               <p className="text-sm leading-tight font-bold tracking-[0.16em] text-white">
                 HELIO
               </p>
-              <p className="hidden max-w-[180px] truncate text-[11px] text-solar-muted sm:block xl:max-w-[320px] 2xl:max-w-[420px]">
+              <p className="max-w-[180px] truncate text-[11px] text-solar-muted sm:max-w-[320px] 2xl:max-w-[420px]">
+                Watch your sun
+              </p>
+              <p
+                className="hidden max-w-[180px] truncate text-[10px] text-solar-muted/70 xl:block xl:max-w-[320px]"
+                title={station.name}
+              >
                 {station.name || "Solar plant"}
               </p>
             </div>
@@ -177,7 +199,7 @@ export function DashboardView({
 
       <main className="mx-auto w-full max-w-7xl space-y-5 px-5 py-6 sm:px-8 sm:py-8">
         <section className="grid gap-5 lg:grid-cols-[1.12fr_0.88fr]">
-          <div className="panel glow-gold relative overflow-hidden p-6 sm:p-8">
+          <div className="panel glow-gold relative flex flex-col overflow-hidden p-6 sm:p-8">
             <div className="pointer-events-none absolute -top-28 -right-20 h-72 w-72 rounded-full bg-solar-gold/10 blur-3xl" />
             <div className="relative flex items-start justify-between gap-4">
               <div>
@@ -213,6 +235,27 @@ export function DashboardView({
               <HeroStat label="This month" value={num(monthly, 0)} unit="kWh" />
               <HeroStat label="Lifetime" value={num(total, 0)} unit="kWh" />
             </div>
+
+            {liveSignals.length > 0 ? (
+              <div className="relative mt-auto pt-7">
+                <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] pt-5">
+                  <p className="text-xs font-semibold tracking-[0.16em] text-solar-muted uppercase">
+                    Live system details
+                  </p>
+                  <p className="text-[10px] text-solar-muted/70">from inverter telemetry</p>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-3">
+                  {liveSignals.map((item) => (
+                    <LiveSignal
+                      key={item.label}
+                      label={item.label}
+                      value={item.value}
+                      unit={item.unit}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="panel flex flex-col justify-between p-6 sm:p-7">
@@ -358,6 +401,8 @@ export function DashboardView({
           <DeviceAndStatus device={device} state={state} />
         </section>
 
+        <AdSlot slotKey="dashboard" />
+
         <TelemetryTable rows={telemetryRows(state)} time={state.time} />
       </main>
     </div>
@@ -397,6 +442,30 @@ function HeroStat({ label, value, unit }: { label: string; value: string; unit: 
       <p className="text-[11px] text-solar-muted">{label}</p>
       <p className="mt-1 text-lg font-bold text-white tabular-nums sm:text-xl">
         {value} <span className="text-xs font-medium text-solar-muted">{unit}</span>
+      </p>
+    </div>
+  );
+}
+
+function LiveSignal({
+  label,
+  value,
+  unit,
+}: {
+  label: string;
+  value: string;
+  unit: string;
+}) {
+  const display = unit ? `${value} ${unit}`.trim() : value;
+  return (
+    <div className="min-w-0">
+      <p className="text-[10px] tracking-wide text-solar-muted uppercase">{label}</p>
+      <p
+        className="mt-1 truncate text-sm font-semibold text-slate-100 tabular-nums"
+        title={display}
+      >
+        {value}{" "}
+        {unit ? <span className="text-[11px] font-medium text-solar-muted">{unit}</span> : null}
       </p>
     </div>
   );
