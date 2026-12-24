@@ -61,6 +61,7 @@ function shell(title: string, page: "login" | "dashboard", body: string): string
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">',
     "<title>" + esc(title) + "</title>",
+    '<link rel="icon" href="/favicon.ico" sizes="any">',
     '<link rel="stylesheet" href="/legacy/legacy.css' + assetQuery("legacy.css") + '">',
     ...(adSrc
       ? ['<script async src="' + esc(adSrc) + '" crossorigin="anonymous"></script>']

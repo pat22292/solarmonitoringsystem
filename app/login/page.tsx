@@ -1,11 +1,39 @@
+import type { Metadata } from "next";
 import {
   BoltIcon,
   ChartIcon,
   LeafIcon,
   LockIcon,
-  SunIcon,
 } from "@/components/icons";
+import { HelioLogo } from "@/components/helio-logo";
 import { LoginForm } from "./login-form";
+
+const TITLE = "Helio · Watch your sun";
+const DESCRIPTION =
+  "Sign in to Helio for live solar generation, battery health, household load and grid flow from your Siseli solar plant — with custom voice alerts.";
+const OG_IMAGE = "/helio-og.png";
+const OG_IMAGE_ALT = "Helio solar monitoring system — your roof, in real time";
+
+export const metadata: Metadata = {
+  title: "Sign in",
+  description: DESCRIPTION,
+  alternates: { canonical: "/login" },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    siteName: "Helio · Solar Monitoring System",
+    url: "/login",
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: OG_IMAGE_ALT }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [{ url: OG_IMAGE, alt: OG_IMAGE_ALT }],
+  },
+};
 
 export default function LoginPage() {
   return (
@@ -16,9 +44,7 @@ export default function LoginPage() {
           <div className="pointer-events-none absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-solar-cyan/10 blur-3xl" />
 
           <div className="relative flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-solar-gold to-solar-amber text-solar-ink shadow-lg">
-              <SunIcon className="h-6 w-6" />
-            </div>
+            <HelioLogo className="h-12 w-16" />
             <div>
               <p className="text-lg font-bold tracking-tight">HELIO</p>
               <p className="text-[11px] tracking-[0.22em] text-solar-muted uppercase">
@@ -80,8 +106,8 @@ export default function LoginPage() {
 
         <section className="panel rise-in flex flex-col justify-center p-7 sm:p-10">
           <div className="mb-8">
-            <div className="mb-7 flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-solar-gold to-solar-amber text-solar-ink shadow-lg lg:hidden">
-              <SunIcon className="h-6 w-6" />
+            <div className="mb-7 flex lg:hidden">
+              <HelioLogo className="h-11 w-14" />
             </div>
             <p className="text-xs font-semibold tracking-[0.22em] text-solar-gold uppercase">
               Welcome back

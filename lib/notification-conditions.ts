@@ -176,16 +176,21 @@ export async function saveAllConditions(conditions: NotificationCondition[]): Pr
   }
 }
 
-export async function saveCondition(condition: NotificationCondition): Promise<void> {
+export async function saveCondition(condition: NotificationCondition): Promise<NotificationCondition[]> {
   const all = await loadConditions();
   const idx = all.findIndex((c) => c.id === condition.id);
-  const next = idx >= 0 ? all.map((c) => (c.id === condition.id ? condition : c)) : [...all, condition];
+  const next = idx >= 0
+    ? all.map((c) => (c.id === condition.id ? condition : c))
+    : [...all, condition].sort((a, b) => a.createdAt - b.createdAt);
   await saveAllConditions(next);
+  return next;
 }
 
-export async function deleteCondition(id: string): Promise<void> {
+export async function deleteCondition(id: string): Promise<NotificationCondition[]> {
   const all = await loadConditions();
-  await saveAllConditions(all.filter((c) => c.id !== id));
+  const next = all.filter((c) => c.id !== id);
+  await saveAllConditions(next);
+  return next;
 }
 
 export function createConditionId(): string {
@@ -288,31 +293,35 @@ export function createPresetCondition(presetId: string): NotificationCondition |
   return clonePreset(template, createConditionId());
 }
 
-let presetInit: Promise<NotificationCondition[]> | null = null;
+/** Only deduplicates an in-flight seed; never caches the condition list. */
+let presetSeeding: Promise<void> | null = null;
 
 /**
  * Seed the starter presets once, only for users who have no saved conditions.
  * Deleting every condition afterwards is respected: presets are not re-added.
+ * Always reads the latest saved conditions so changes appear immediately
+ * without a full page reload.
  */
-export function ensurePresetConditions(): Promise<NotificationCondition[]> {
-  if (typeof window === "undefined") return Promise.resolve([]);
-  if (!presetInit) {
-    presetInit = (async () => {
+export async function ensurePresetConditions(): Promise<NotificationCondition[]> {
+  if (typeof window === "undefined") return [];
+  let alreadySeeded = false;
+  try {
+    alreadySeeded = window.localStorage.getItem(PRESET_SEEDED_KEY) === "1";
+  } catch {
+    // ignore
+  }
+
+  if (!alreadySeeded && !presetSeeding) {
+    presetSeeding = (async () => {
       const existing = await loadConditions();
-      let alreadySeeded = false;
-      try {
-        alreadySeeded = window.localStorage.getItem(PRESET_SEEDED_KEY) === "1";
-      } catch {
-        // ignore
-      }
-      if (existing.length > 0 || alreadySeeded) {
+      if (existing.length > 0) {
         // Existing users have already chosen their own alerts; don't seed later.
         try {
           window.localStorage.setItem(PRESET_SEEDED_KEY, "1");
         } catch {
           // ignore
         }
-        return existing;
+        return;
       }
 
       const now = Date.now();
@@ -327,13 +336,13 @@ export function ensurePresetConditions(): Promise<NotificationCondition[]> {
       } catch {
         // ignore
       }
-      return await loadConditions();
-    })().catch((error) => {
-      presetInit = null;
-      throw error;
+    })().finally(() => {
+      presetSeeding = null;
     });
   }
-  return presetInit;
+
+  if (presetSeeding) await presetSeeding;
+  return loadConditions();
 }
 
 function compareNumber(actual: number, operator: CompareOperator, target: number): boolean {

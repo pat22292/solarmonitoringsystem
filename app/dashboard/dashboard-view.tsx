@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AdSenseLoader, AdSlot } from "@/components/adsense";
+import { HelioLogo } from "@/components/helio-logo";
 import {
   BatteryIcon,
   BoltIcon,
@@ -146,9 +147,7 @@ export function DashboardView({
       <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#060f1a]/85 backdrop-blur-xl">
         <div className="flex w-full items-center gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 xl:px-8 2xl:px-10">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-solar-gold to-solar-amber text-solar-ink shadow-lg">
-              <SunIcon className="h-5 w-5" />
-            </div>
+            <HelioLogo className="h-10 w-12" />
             <div className="min-w-0">
               <p className="text-sm leading-tight font-bold tracking-[0.16em] text-white">
                 HELIO

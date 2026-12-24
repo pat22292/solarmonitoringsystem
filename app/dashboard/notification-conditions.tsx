@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "@/components/icons";
 import {
@@ -45,16 +45,25 @@ export function NotificationConditionsPanel({
   const [conditions, setConditions] = useState<NotificationCondition[]>([]);
   const [editing, setEditing] = useState<NotificationCondition | null>(null);
   const [loading, setLoading] = useState(false);
+  // Incremented on every local save/delete so an in-flight initial load cannot
+  // overwrite a condition the user just created.
+  const mutationVersionRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    const versionAtOpen = mutationVersionRef.current;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the dialog's loading indicator when it opens
     setLoading(true);
     void ensurePresetConditions().then((items) => {
       if (cancelled) return;
-      setConditions(items);
-      setLoading(false);
+      const apply = (fresh: NotificationCondition[]) => {
+        if (cancelled) return;
+        setConditions(fresh);
+        setLoading(false);
+      };
+      if (mutationVersionRef.current === versionAtOpen) apply(items);
+      else void loadConditions().then(apply);
     });
     return () => {
       cancelled = true;
@@ -93,25 +102,35 @@ export function NotificationConditionsPanel({
       updatedAt: Date.now(),
     };
     if (!trimmed.message) return;
-    await saveCondition(trimmed);
-    const items = await loadConditions();
+    mutationVersionRef.current += 1;
+    const exists = conditions.some((c) => c.id === trimmed.id);
+    const optimistic = exists
+      ? conditions.map((c) => (c.id === trimmed.id ? trimmed : c))
+      : [...conditions, trimmed].sort((a, b) => a.createdAt - b.createdAt);
     setEditing(null);
-    await refresh(items);
+    // Show the new/updated condition immediately, then reconcile with storage.
+    await refresh(optimistic);
+    const saved = await saveCondition(trimmed);
+    await refresh(saved);
   }
 
   async function handleDelete(id: string) {
-    await deleteCondition(id);
-    const items = await loadConditions();
+    mutationVersionRef.current += 1;
+    const optimistic = conditions.filter((c) => c.id !== id);
     if (editing?.id === id) setEditing(null);
-    await refresh(items);
+    await refresh(optimistic);
+    const saved = await deleteCondition(id);
+    await refresh(saved);
   }
 
   async function handleToggleEnabled(condition: NotificationCondition) {
     // eslint-disable-next-line react-hooks/purity -- timestamp is written from a click handler, not during render
     const updated = { ...condition, enabled: !condition.enabled, updatedAt: Date.now() };
-    await saveCondition(updated);
-    const items = await loadConditions();
-    await refresh(items);
+    mutationVersionRef.current += 1;
+    const optimistic = conditions.map((c) => (c.id === updated.id ? updated : c));
+    await refresh(optimistic);
+    const saved = await saveCondition(updated);
+    await refresh(saved);
   }
 
   if (!open || typeof document === "undefined") return null;
@@ -169,7 +188,8 @@ export function NotificationConditionsPanel({
                   <button
                     type="button"
                     onClick={() => setEditing(defaultCondition())}
-                    className="primary-button h-10 px-4 text-sm"
+                    disabled={loading}
+                    className="primary-button h-10 px-4 text-sm disabled:opacity-50"
                   >
                     + Add notification
                   </button>
@@ -188,11 +208,12 @@ export function NotificationConditionsPanel({
                       <button
                         key={preset.id}
                         type="button"
+                        disabled={loading}
                         onClick={() => {
                           const created = createPresetCondition(preset.id);
                           if (created) setEditing(created);
                         }}
-                        className="rounded-full border border-solar-cyan/25 bg-solar-cyan/5 px-3 py-1.5 text-xs text-solar-cyan transition-colors hover:border-solar-cyan/50"
+                        className="rounded-full border border-solar-cyan/25 bg-solar-cyan/5 px-3 py-1.5 text-xs text-solar-cyan transition-colors hover:border-solar-cyan/50 disabled:opacity-50"
                       >
                         + {preset.name}
                       </button>

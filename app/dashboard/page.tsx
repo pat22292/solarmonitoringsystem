@@ -2,7 +2,8 @@ import { io } from "next/cache";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { AlertIcon, RefreshIcon, SunIcon } from "@/components/icons";
+import { HelioLogo } from "@/components/helio-logo";
+import { AlertIcon, RefreshIcon } from "@/components/icons";
 import { getDashboardData } from "@/lib/dashboard-data";
 import { isAuthError, SolarApiError } from "@/lib/solar-api";
 import { getSession, needsTokenRefresh } from "@/lib/session";
@@ -66,9 +67,7 @@ function DashboardSkeleton() {
     <div className="grid-backdrop min-h-screen">
       <div className="mx-auto max-w-7xl space-y-5 px-5 py-8 sm:px-8">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 animate-pulse items-center justify-center rounded-xl bg-solar-gold/20 text-solar-gold">
-            <SunIcon className="h-5 w-5" />
-          </div>
+          <HelioLogo className="h-10 w-12 animate-pulse opacity-70" />
           <div className="h-4 w-32 animate-pulse rounded bg-white/10" />
         </div>
         <div className="grid gap-5 lg:grid-cols-[1.12fr_0.88fr]">
