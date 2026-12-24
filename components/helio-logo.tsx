@@ -14,7 +14,7 @@ export function HelioLogo({
         src="/helio-logo.png"
         alt={alt}
         width={560}
-        height={459}
+        height={390}
         className="h-full w-full object-contain"
         priority
       />
